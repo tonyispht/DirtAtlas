@@ -3,12 +3,16 @@ import android.Manifest
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.*
 import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import android.util.Base64
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.*
 import android.widget.Toast
@@ -44,6 +48,10 @@ class MainActivity : Activity() {
     web.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true; setGeolocationEnabled(true); mediaPlaybackRequiresUserGesture = false }
     web.webViewClient = object : WebViewClient() {
       override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = loader.shouldInterceptRequest(r.url)
+      override fun onPageFinished(v: WebView, url: String?) {
+        // Dash mode (fullscreen speedometer) lives in assets/dash.js; load it once the page and its globals exist
+        v.evaluateJavascript("(function(){if(window.__dashLoaded||window.__dashLoading)return;window.__dashLoading=1;var s=document.createElement('script');s.src='/assets/dash.js';s.onerror=function(){window.__dashLoading=0};document.body.appendChild(s)})()", null)
+      }
       override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
         if (r.url.host == "appassets.androidplatform.net") return false
         try { startActivity(Intent(Intent.ACTION_VIEW, r.url)) } catch (e: Exception) {}
@@ -86,7 +94,24 @@ class MainActivity : Activity() {
   override fun onActivityResult(c: Int, res: Int, data: Intent?) {
     if (c == 2) { fileCb?.onReceiveValue(if (res == RESULT_OK && data?.data != null) arrayOf(data.data!!) else null); fileCb = null }
   }
-  override fun onBackPressed() { if (web.canGoBack()) web.goBack() else super.onBackPressed() }
+  override fun onBackPressed() {
+    // Dash mode gets the back press first (closes the overlay instead of leaving the page/app)
+    web.evaluateJavascript("(window.dashBack&&window.dashBack())?1:0") { r -> if (r != "1") backOrExit() }
+  }
+  private fun backOrExit() { if (web.canGoBack()) web.goBack() else super.onBackPressed() }
+  private fun setImmersive(on: Boolean) {
+    if (Build.VERSION.SDK_INT >= 30) {
+      val c = window.insetsController ?: return
+      if (on) { c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; c.hide(WindowInsets.Type.systemBars()) }
+      else c.show(WindowInsets.Type.systemBars())
+    } else {
+      val f = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+      window.decorView.systemUiVisibility = if (on) f else View.SYSTEM_UI_FLAG_VISIBLE
+    }
+  }
+  private fun setOrient(mode: String) {
+    requestedOrientation = when (mode) { "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT; "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE; else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+  }
   override fun onDestroy() { tts?.shutdown(); super.onDestroy() }
 
   private fun js(code: String) = runOnUiThread { web.evaluateJavascript(code, null) }
@@ -116,6 +141,8 @@ class MainActivity : Activity() {
     @JavascriptInterface fun speak(t: String) { tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "da") }
     @JavascriptInterface fun keepScreenOn(on: Boolean) = runOnUiThread {
       if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    @JavascriptInterface fun immersive(on: Boolean) { runOnUiThread { setImmersive(on) } }
+    @JavascriptInterface fun orientation(mode: String) { runOnUiThread { setOrient(mode) } }
     @JavascriptInterface fun fileBegin(name: String, mime: String): Int {
       val os: OutputStream = if (Build.VERSION.SDK_INT >= 29) {
         val cv = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, mime) }
