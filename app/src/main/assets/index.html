@@ -337,9 +337,13 @@ function toast(msg, ms = 2800) { const t = $('#toast'); t.textContent = msg; t.s
 function modal(html, buttons, cls = '') {
   return new Promise(res => {
     const m = $('#modal'); m.className = cls; m.innerHTML = html + '<div class="btns"></div>';
-    const b = m.querySelector('.btns');
-    (buttons || [['OK', true]]).forEach(([label, val, style]) => { const el = document.createElement('button'); el.textContent = label; if (style) el.className = style; el.onclick = () => { $('#modalBg').style.display = 'none'; res(val); }; b.appendChild(el); });
-    $('#modalBg').style.display = 'flex';
+    const b = m.querySelector('.btns'), bg = $('#modalBg'), list = buttons || [['OK', true]];
+    const close = val => { bg.style.display = 'none'; bg.onclick = null; res(val); };
+    list.forEach(([label, val, style]) => { const el = document.createElement('button'); el.textContent = label; if (style) el.className = style; el.onclick = () => close(val); b.appendChild(el); });
+    // tapping outside the box (on the map behind it) dismisses: single-button popups close normally, others act like their Cancel/No button
+    const dis = list.length === 1 ? list[0] : list.find(x => x[1] === false || x[1] == null);
+    bg.onclick = e => { if (e.target === bg && dis) close(dis[1]); };
+    bg.style.display = 'flex';
   });
 }
 let busyCancel = null;
@@ -921,6 +925,7 @@ const ptrs = new Map(); let gesture = null, lpTimer = null, lastTap = 0;
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
   hideCtx(); $('#results').style.display = 'none'; $('#search').blur();
+  if (sheet.classList.contains('open')) collapseSheet(); // touching the map closes the Route/Offline/Settings menu
   if (ptrs.size === 1) {
     gesture = {type: 'pan', sx: e.clientX, sy: e.clientY, cx: view.cx, cy: view.cy, moved: false, t: Date.now()};
     clearTimeout(lpTimer); lpTimer = setTimeout(() => { if (gesture && !gesture.moved) { gesture.type = 'none'; showCtx(e.clientX, e.clientY); } }, 560);
