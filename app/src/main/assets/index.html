@@ -435,6 +435,10 @@ function compile(key, elements) {
     const ns = wy.nodes.filter(id => nodes.has(id)); if (ns.length < 2) continue;
     kept.push({id: wy.id, c, ns, label: wy.tags.name && wy.tags.ref ? `${wy.tags.name} (${wy.tags.ref})` : (wy.tags.name || wy.tags.ref || '')});
   }
+  return assemble(key, nodes, kept, pois, rivers);
+}
+function assemble(key, nodes, kept, pois, rivers) {
+  const [s, w, n, e] = tileBBox(key);
   const idSet = new Set(); for (const k of kept) for (const id of k.ns) idSet.add(id);
   const ids = Float64Array.from(idSet).sort();
   const nN = ids.length, idx = new Map();
@@ -463,6 +467,55 @@ function compile(key, elements) {
   rivers.forEach((g, i) => { rStart[i] = q / 2; for (const pt of g) { rCoords[q++] = pt.lat; rCoords[q++] = pt.lon; } }); rStart[rivers.length] = q / 2;
   return {key, v: 1, ts: Date.now(), nodeIds: ids, lat, lon, jf, wIds, wCls, wFlags, wSurf, wName, wStart, wNodes, names, pois, rStart, rCoords};
 }
+function recParts(r) {
+  const nodes = new Map(); for (let i = 0; i < r.nodeIds.length; i++) nodes.set(r.nodeIds[i], [r.lat[i], r.lon[i]]);
+  const kept = []; for (let w = 0; w < r.wIds.length; w++) { const ns = []; for (let p = r.wStart[w]; p < r.wStart[w + 1]; p++) ns.push(r.nodeIds[r.wNodes[p]]); kept.push({id: r.wIds[w], c: {cls: r.wCls[w], f: r.wFlags[w], si: r.wSurf[w]}, ns, label: r.wName[w] >= 0 ? r.names[r.wName[w]] : ''}); }
+  const rivers = []; for (let i = 0; i < r.rStart.length - 1; i++) { const g = []; for (let j = r.rStart[i]; j < r.rStart[i + 1]; j++) g.push({lat: r.rCoords[j * 2], lon: r.rCoords[j * 2 + 1]}); if (g.length) rivers.push(g); }
+  return {nodes, kept, pois: r.pois || [], rivers};
+}
+function mergeRec(a, b) {
+  const A = recParts(a), B = recParts(b);
+  for (const [k, v] of B.nodes) A.nodes.set(k, v);
+  const m = new Map(A.kept.map(k => [k.id, k])); for (const k of B.kept) m.set(k.id, k);
+  const ps = new Map(); for (const p of [...A.pois, ...B.pois]) ps.set(p.n + '|' + p.lat + '|' + p.lon, {n: p.n, t: p.t, lat: p.lat, lon: p.lon, e: p.e});
+  const rs = new Map(); for (const g of [...A.rivers, ...B.rivers]) rs.set(g.length + '|' + g[0].lat.toFixed(5) + '|' + g[0].lon.toFixed(5), g);
+  return assemble(a.key, A.nodes, [...m.values()], [...ps.values()], [...rs.values()]);
+}
+async function importTileElements(key, els) {
+  let rec = compile(key, els);
+  if (tindex.has(key)) { const old = await getTile(key); if (old) rec = mergeRec(old, rec); }
+  await saveTile(rec);
+}
+/* fast state packages (Android app): built weekly on GitHub from Geofabrik */
+const DATA_URL = 'https://github.com/tonyispht/DirtAtlas/releases/download/data/';
+const FD = {};
+const hasFast = () => !!(window.Android && Android.dlStart);
+function fastState(ab) { if (FD[ab]) return; FD[ab] = {phase: 'Downloading', a: 0, b: 0}; Android.dlStart(DATA_URL + ab + '.datlas.gz', ab + '.datlas'); requestPersist(); updateStateList(); }
+window.onNativeDl = async (name, st, a, b) => {
+  const ab = name.split('.')[0]; const d = FD[ab]; if (!d) return;
+  if (st === 'progress') { d.a = a; d.b = b; updateStateList(); return; }
+  if (st === 'error') { delete FD[ab]; updateStateList(); const v = await modal(`<h2>Fast download failed</h2><p class="small">${esc(a)}</p><p class="small muted">You can use the slower tile-by-tile server download instead.</p>`, [['Use slow servers', 'slow'], ['OK', null]]); if (v === 'slow') enqueue(stateTiles(ab)); return; }
+  d.phase = 'Installing'; d.a = 0; d.b = 0; updateStateList();
+  try {
+    const resp = await fetch('https://appassets.androidplatform.net/dl/' + name);
+    const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '', first = true;
+    while (true) {
+      const {value, done} = await reader.read(); if (value) buf += value;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line) continue;
+        const o = JSON.parse(line);
+        if (first) { first = false; if (o.format !== 'datlas-json1') throw new Error('Unknown package format'); d.b = o.tiles || 0; continue; }
+        await importTileElements(o.key, o.elements); d.a++;
+        if (d.a % 3 === 0) { updateStateList(); requestRender(); await yieldUI(); }
+      }
+      if (done) break;
+    }
+    toast(`${ab}: ${d.a} tiles installed. Works offline now.`);
+  } catch (e) { await modal(`<h2>Install failed</h2><p class="small">${esc(e.message || e)}</p>`); }
+  finally { Android.dlDelete(name); delete FD[ab]; lastGraph = null; updateDataUI(); updateStateList(); requestRender(); }
+};
 function mkPoi(t, lat, lon) {
   let ty = t.place || (t.amenity === 'fuel' ? 'fuel' : t.amenity === 'drinking_water' ? 'water' : t.tourism === 'camp_site' ? 'camp' : t.tourism ? t.tourism : t.natural === 'spring' ? 'water' : t.natural || 'poi');
   let name = t.name || (ty === 'fuel' ? (t.brand || 'Fuel') : ty === 'water' ? 'Water' : ty === 'camp' ? 'Campsite' : ty);
@@ -1406,8 +1459,10 @@ function updateStateList() {
     d.innerHTML = `<div class="nm">${name}<small>${sub}${queued ? ` · ${queued} queued` : ''}${have && have < keys.length && !queued ? ' · some from neighboring states (shared border tiles)' : ''}</small><div class="prog"><i style="width:${(100 * have / keys.length).toFixed(1)}%"></i></div></div>`;
     const btn = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; d.appendChild(b); };
     btn('👁', () => pickResult({state: ab}));
-    if (have < keys.length) btn(have ? 'Finish' : 'Download', async () => { const left = keys.length - have; if (left > 60 && !(await modal(`<h2>Download ${name}?</h2><p>${left} tiles, roughly ${fmtBytes(left * avg)}. Large states can take a few hours on public servers. The download runs in the background while this page stays open, and picks up where it left off if you close it.</p><p class="small muted">Tip: plug in and use Wi-Fi. Keep the screen on, since phones may pause background tabs.</p>`, [['Start download', true, 'primary'], ['Cancel', false]]))) return; enqueue(keys); }, 'primary');
-    if (have) btn('Update', () => { enqueue(keys.filter(k => tindex.has(k)), true); toast('Update queued'); });
+    if (FD[ab]) { const x = FD[ab]; const pr = x.b ? Math.round(100 * x.a / x.b) + '%' : (x.phase === 'Downloading' ? fmtBytes(x.a) : x.a + ' tiles'); d.querySelector('small').textContent = `${x.phase}… ${pr}`; }
+    else if (hasFast()) btn(have ? 'Update' : 'Download', () => fastState(ab), 'primary');
+    if (!hasFast() && have < keys.length) btn(have ? 'Finish' : 'Download', async () => { const left = keys.length - have; if (left > 60 && !(await modal(`<h2>Download ${name}?</h2><p>${left} tiles, roughly ${fmtBytes(left * avg)}. Large states can take a few hours on public servers. The download runs in the background while this page stays open, and picks up where it left off if you close it.</p><p class="small muted">Tip: plug in and use Wi-Fi. Keep the screen on, since phones may pause background tabs.</p>`, [['Start download', true, 'primary'], ['Cancel', false]]))) return; enqueue(keys); }, 'primary');
+    if (have && !hasFast()) btn('Update', () => { enqueue(keys.filter(k => tindex.has(k)), true); toast('Update queued'); });
     if (have) btn('✕', async () => { if (await modal(`<h2>Delete ${name}?</h2><p>Removes ${have} tiles. Border tiles shared with neighboring states are removed too.</p>`, [['Delete', true, 'danger'], ['Cancel', false]])) { await deleteTiles(keys.filter(k => tindex.has(k))); } }, 'danger');
     el.appendChild(d);
   }

@@ -18,6 +18,9 @@ import android.net.NetworkCapabilities
 import android.provider.Settings
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.GZIPInputStream
+import java.io.FilterInputStream
+import java.io.InputStream
 import androidx.webkit.WebViewAssetLoader
 import java.io.File
 import java.io.OutputStream
@@ -34,7 +37,8 @@ class MainActivity : Activity() {
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
     tts = TextToSpeech(this) {}
-    val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
+    val dlDir = File(filesDir, "dl").apply { mkdirs() }
+    val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).addPathHandler("/dl/", WebViewAssetLoader.InternalStoragePathHandler(this, dlDir)).build()
     web = WebView(this)
     setContentView(web)
     web.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true; setGeolocationEnabled(true); mediaPlaybackRequiresUserGesture = false }
@@ -80,7 +84,30 @@ class MainActivity : Activity() {
   override fun onBackPressed() { if (web.canGoBack()) web.goBack() else super.onBackPressed() }
   override fun onDestroy() { tts?.shutdown(); super.onDestroy() }
 
+  private fun js(code: String) = runOnUiThread { web.evaluateJavascript(code, null) }
+  private fun q(x: String) = "'" + x.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ") + "'"
   inner class Bridge {
+    @JavascriptInterface fun dlStart(url: String, name: String) {
+      Thread {
+        try {
+          val out = File(File(filesDir, "dl").apply { mkdirs() }, name)
+          val c = URL(url).openConnection() as HttpURLConnection
+          c.instanceFollowRedirects = true; c.connectTimeout = 20000; c.readTimeout = 90000
+          if (c.responseCode != 200) throw Exception(if (c.responseCode == 404) "This state's data package isn't built yet" else "HTTP ${c.responseCode}")
+          val total = c.contentLengthLong; var read = 0L; var last = 0L
+          val counting = object : FilterInputStream(c.inputStream) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int { val n = super.read(b, off, len); if (n > 0) read += n; return n }
+          }
+          GZIPInputStream(counting, 65536).use { gz -> out.outputStream().use { os ->
+            val buf = ByteArray(65536)
+            while (true) { val n = gz.read(buf); if (n < 0) break; os.write(buf, 0, n)
+              val now = System.currentTimeMillis(); if (now - last > 400) { last = now; js("onNativeDl(${q(name)},'progress',$read,$total)") } }
+          } }
+          js("onNativeDl(${q(name)},'done',$read,$total)")
+        } catch (e: Exception) { js("onNativeDl(${q(name)},'error',${q(e.message ?: e.toString())},0)") }
+      }.start()
+    }
+    @JavascriptInterface fun dlDelete(name: String) { File(File(filesDir, "dl"), name).delete() }
     @JavascriptInterface fun speak(t: String) { tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "da") }
     @JavascriptInterface fun keepScreenOn(on: Boolean) = runOnUiThread {
       if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
