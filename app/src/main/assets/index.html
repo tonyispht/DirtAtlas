@@ -150,6 +150,8 @@ code{background:#000;padding:1px 5px;border-radius:5px;font-size:12px}
         <div id="dErr" class="small" style="color:#ffb3a6;white-space:pre-wrap;max-height:120px;overflow:auto"></div>
         <div class="row"><button id="bDiag">🩺 Run self-test (storage + servers)</button></div>
       </div>
+      <div class="row"><button id="bDlAll" class="primary">⬇ Download entire US, one state at a time</button></div>
+      <p class="small muted" id="allInfo" style="margin:0 0 8px;display:none"></p>
       <div class="row"><button id="bDlView">Download visible area</button><button id="bDlCorr">Download route corridor</button></div>
       <div class="row"><button id="bUpdOld">Update tiles older than</button><input id="updDays" type="number" value="90" min="1" style="flex:0 0 80px"><span class="muted small" style="flex:0 0 auto">days</span></div>
       <div class="row"><button id="bE0">⛽ Import ethanol-free list (GPX/KML/KMZ)</button><button id="bE0Del" style="flex:0 0 auto">Remove</button><input type="file" id="fE0" accept=".gpx,.kml,.kmz,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/octet-stream,application/zip" style="display:none"></div>
@@ -532,10 +534,30 @@ function getMissing(missing) {
   else { enqueue(missing); openTab('data'); toast(`${missing.length} tiles queued. Find the route again once they finish.`); }
 }
 function fastState(ab) { if (FD[ab]) return; FD[ab] = {phase: 'Downloading', a: 0, b: 0}; Android.dlStart(DATA_URL + ab + '.datlas.gz', ab + '.datlas'); requestPersist(); updateStateList(); }
+const AQ = {list: [], on: false, total: 0};
+function allStatus() { const el = $('#allInfo'); if (!el) return; el.style.display = AQ.on ? '' : 'none'; $('#bDlAll').textContent = AQ.on ? '⏹ Stop US download' : '⬇ Download entire US, one state at a time'; if (AQ.on) el.textContent = `US download: state ${Math.min(AQ.total, AQ.total - AQ.list.length)} of ${AQ.total}${AQ.cur ? ' · now ' + (STATES.find(x => x[0] === AQ.cur) || [])[1] : ''}. Keep the app open; it moves to the next state automatically.`; }
+function allStop(msg) { if (!AQ.on) return; AQ.on = false; AQ.list = []; AQ.cur = null; if (window.Android) Android.keepScreenOn(false); allStatus(); if (msg) toast(msg, 5000); }
+function allNext() {
+  if (!AQ.on) return;
+  const ab = AQ.list.shift();
+  if (!ab) { allStop('Entire US downloaded ✔'); return; }
+  AQ.cur = ab; allStatus(); fastState(ab);
+}
+$('#bDlAll').onclick = async () => {
+  if (AQ.on) { allStop('US download stopped (current state finishes)'); return; }
+  if (!hasFast()) { toast('Fast downloads need the Android app'); return; }
+  const todo = STATES.map(x => x[0]).filter(ab => { const ks = stateTiles(ab); return !ks.every(k => tindex.has(k)); });
+  if (!todo.length) { toast('Every state is already downloaded. Use Update on a state to refresh it.'); return; }
+  const avg = tindex.size >= 20 ? [...tindex.values()].reduce((a, v) => a + v.bytes, 0) / tindex.size : 2e6;
+  const tiles = new Set(); todo.forEach(ab => stateTiles(ab).forEach(k => { if (!tindex.has(k)) tiles.add(k); }));
+  if (!(await modal(`<h2>Download the entire US?</h2><p>${todo.length} states remaining, about ${tiles.size} tiles (roughly <b>${fmtBytes(tiles.size * avg)}</b> of storage).</p><p class="small muted">States download one after another. Use Wi-Fi and keep the app open and the phone plugged in. Already-complete states are skipped, so you can stop and resume later.</p>`, [['Start', true, 'primary'], ['Cancel', false]]))) return;
+  AQ.list = todo; AQ.total = todo.length; AQ.on = true; if (window.Android) Android.keepScreenOn(true);
+  openTab('data'); allNext();
+};
 window.onNativeDl = async (name, st, a, b) => {
   const ab = name.split('.')[0]; const d = FD[ab]; if (!d) return;
   if (st === 'progress') { d.a = a; d.b = b; updateStateList(); return; }
-  if (st === 'error') { delete FD[ab]; updateStateList(); const v = await modal(`<h2>Fast download failed</h2><p class="small">${esc(a)}</p><p class="small muted">You can use the slower tile-by-tile server download instead.</p>`, [['Use slow servers', 'slow'], ['OK', null]]); if (v === 'slow') enqueue(stateTiles(ab)); return; }
+  if (st === 'error') { delete FD[ab]; updateStateList(); allStop(`US download stopped at ${ab}`); const v = await modal(`<h2>Fast download failed</h2><p class="small">${esc(a)}</p><p class="small muted">You can use the slower tile-by-tile server download instead.</p>`, [['Use slow servers', 'slow'], ['OK', null]]); if (v === 'slow') enqueue(stateTiles(ab)); return; }
   d.phase = 'Installing'; d.a = 0; d.b = 0; updateStateList();
   try {
     const resp = await fetch('https://appassets.androidplatform.net/dl/' + name);
@@ -554,8 +576,8 @@ window.onNativeDl = async (name, st, a, b) => {
       if (done) break;
     }
     toast(`${ab}: ${d.a} tiles installed. Works offline now.`);
-  } catch (e) { await modal(`<h2>Install failed</h2><p class="small">${esc(e.message || e)}</p>`); }
-  finally { Android.dlDelete(name); delete FD[ab]; lastGraph = null; updateDataUI(); updateStateList(); requestRender(); }
+  } catch (e) { allStop(`US download stopped at ${ab}`); await modal(`<h2>Install failed</h2><p class="small">${esc(e.message || e)}</p>`); }
+  finally { Android.dlDelete(name); delete FD[ab]; lastGraph = null; updateDataUI(); updateStateList(); requestRender(); allNext(); }
 };
 const E0RX = /ethanol[\s-]*free|non[\s-]*ethanol|no[\s-]*ethanol|pure[\s-]*gas|rec(reational)?[\s-]*(fuel|gas)|\be0\b/i;
 function isE0(t) { return /^yes/i.test(t['fuel:ethanol_free'] || t['fuel:e0'] || '') || E0RX.test((t.name || '') + ' ' + (t.description || '') + ' ' + (t.note || '')); }
