@@ -1,0 +1,28 @@
+name: Build map data
+on:
+  workflow_dispatch: {}
+  schedule: [{cron: '17 6 * * 1'}]
+  push: {branches: [main], paths: ['tools/**', '.github/workflows/data.yml']}
+permissions: {contents: write}
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release view data -R ${{ github.repository }} || gh release create data -R ${{ github.repository }} --title "Map data (weekly)" --notes "State map packages for Dirt Atlas, built weekly from Geofabrik / OpenStreetMap (ODbL)." --latest=false
+        env: {GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}'}
+  state:
+    needs: prep
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include: [{"ab": "AL", "slug": "alabama"}, {"ab": "AK", "slug": "alaska"}, {"ab": "AZ", "slug": "arizona"}, {"ab": "AR", "slug": "arkansas"}, {"ab": "CA", "slug": "california"}, {"ab": "CO", "slug": "colorado"}, {"ab": "CT", "slug": "connecticut"}, {"ab": "DE", "slug": "delaware"}, {"ab": "DC", "slug": "district-of-columbia"}, {"ab": "FL", "slug": "florida"}, {"ab": "GA", "slug": "georgia"}, {"ab": "HI", "slug": "hawaii"}, {"ab": "ID", "slug": "idaho"}, {"ab": "IL", "slug": "illinois"}, {"ab": "IN", "slug": "indiana"}, {"ab": "IA", "slug": "iowa"}, {"ab": "KS", "slug": "kansas"}, {"ab": "KY", "slug": "kentucky"}, {"ab": "LA", "slug": "louisiana"}, {"ab": "ME", "slug": "maine"}, {"ab": "MD", "slug": "maryland"}, {"ab": "MA", "slug": "massachusetts"}, {"ab": "MI", "slug": "michigan"}, {"ab": "MN", "slug": "minnesota"}, {"ab": "MS", "slug": "mississippi"}, {"ab": "MO", "slug": "missouri"}, {"ab": "MT", "slug": "montana"}, {"ab": "NE", "slug": "nebraska"}, {"ab": "NV", "slug": "nevada"}, {"ab": "NH", "slug": "new-hampshire"}, {"ab": "NJ", "slug": "new-jersey"}, {"ab": "NM", "slug": "new-mexico"}, {"ab": "NY", "slug": "new-york"}, {"ab": "NC", "slug": "north-carolina"}, {"ab": "ND", "slug": "north-dakota"}, {"ab": "OH", "slug": "ohio"}, {"ab": "OK", "slug": "oklahoma"}, {"ab": "OR", "slug": "oregon"}, {"ab": "PA", "slug": "pennsylvania"}, {"ab": "RI", "slug": "rhode-island"}, {"ab": "SC", "slug": "south-carolina"}, {"ab": "SD", "slug": "south-dakota"}, {"ab": "TN", "slug": "tennessee"}, {"ab": "TX", "slug": "texas"}, {"ab": "UT", "slug": "utah"}, {"ab": "VT", "slug": "vermont"}, {"ab": "VA", "slug": "virginia"}, {"ab": "WA", "slug": "washington"}, {"ab": "WV", "slug": "west-virginia"}, {"ab": "WI", "slug": "wisconsin"}, {"ab": "WY", "slug": "wyoming"}, {"ab": "PR", "slug": "puerto-rico"}]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq osmium-tool && pip install osmium
+      - run: curl -sSfL -o in.osm.pbf https://download.geofabrik.de/north-america/us/${{ matrix.slug }}-latest.osm.pbf
+      - run: osmium tags-filter in.osm.pbf w/highway w/waterway=river nw/place nw/natural=peak,saddle,spring nw/tourism=camp_site,viewpoint,wilderness_hut,alpine_hut nw/amenity=fuel,drinking_water -o f.osm.pbf && rm in.osm.pbf
+      - run: python3 tools/build_state.py f.osm.pbf ${{ matrix.ab }} ${{ matrix.ab }}.datlas.gz && ls -la ${{ matrix.ab }}.datlas.gz
+      - run: gh release upload data ${{ matrix.ab }}.datlas.gz --clobber -R ${{ github.repository }}
+        env: {GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}'}

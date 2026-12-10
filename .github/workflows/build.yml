@@ -1,5 +1,5 @@
 name: Build APK
-on: { push: { branches: [main] }, workflow_dispatch: {} }
+on: { push: { branches: [main], paths-ignore: ['tools/**', '.github/workflows/data.yml'] }, workflow_dispatch: {} }
 permissions: { contents: write }
 jobs:
   build:
