@@ -77,6 +77,10 @@ h3{margin:14px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.07e
 #modal .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 #modal .btns button{flex:1 1 auto}
 #modal.pavedwarn h2{color:#ffb070}
+#modal .penbox{margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:12px}
+#modal .penbox input[type=range]{width:100%}
+#modal .qm{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);margin-left:6px;cursor:pointer;font-size:13px;font-weight:700;padding:0;background:none;color:inherit}
+#modal .penhelp{display:none;margin-top:8px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--sheetH,64px) + 18px);background:#000c;border:1px solid var(--line);padding:9px 14px;border-radius:12px;z-index:70;display:none;max-width:90vw;text-align:center;font-size:14px}
 #busy{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center}
 #busy .box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;min-width:260px;text-align:center}
@@ -1278,7 +1282,7 @@ async function computeRoute(opts = {}) {
   }
   if (!have.length) return;
   if (have.length > S.maxTiles) { await modal(`<h2>Route too large</h2><p>This corridor covers ${have.length} downloaded tiles, which is more than the memory limit (${S.maxTiles}). Narrow the corridor width, add via points closer together, or raise the limit in Settings (phones may run out of memory).</p>`); return; }
-  routing = true; let cancel = false; busy('Preparing…', () => { cancel = true; });
+  routing = true; let again = false; let cancel = false; busy('Preparing…', () => { cancel = true; });
   try {
     let G = lastGraph;
     if (!G || !have.every(k => G.tiles.has(k))) { lastGraph = null; G = await buildGraph(have, t => $('#busyTxt').textContent = t, () => cancel); if (!G) return; lastGraph = G; }
@@ -1323,15 +1327,24 @@ async function computeRoute(opts = {}) {
       const top = route.pavedRuns.slice().sort((a, b) => b.len - a.len).slice(0, 6);
       const inter = usedPass.name === 'interstate' && route.interLen > 0;
       const why = S.avoidMode === 'absolute' ? `There is <b>no route using only dirt roads and trails</b> between these points in your downloaded data.` : `Strong mode let short paved links into the route to avoid long dirt detours.`;
-      const v = await modal(`<h2>⚠ Paved roads ${S.avoidMode === 'absolute' ? 'are the only option' : 'used'}</h2><p>${why}</p><p>The best route uses <b>${fmtDist(route.pavedLen)}</b> of paved road (${Math.round(100 * route.pavedLen / route.total)}% of ${fmtDist(route.total)})${inter ? `, including <b>${fmtDist(route.interLen)} of interstate/freeway</b>` : ''}.</p>
+      const vP = modal(`<h2>⚠ Paved roads ${S.avoidMode === 'absolute' ? 'are the only option' : 'used'}</h2><p>${why}</p><p>The best route uses <b>${fmtDist(route.pavedLen)}</b> of paved road (${Math.round(100 * route.pavedLen / route.total)}% of ${fmtDist(route.total)})${inter ? `, including <b>${fmtDist(route.interLen)} of interstate/freeway</b>` : ''}.</p>
         ${top.length ? '<p class="small muted">Longest paved sections:</p><ul class="small">' + top.map(r => `<li>${esc(r.name || 'Unnamed ' + CLS_LABEL[r.cls])} — ${fmtDist(r.len)}</li>`).join('') + '</ul>' : ''}
-        ${missing.length ? `<p class="small warn">${missing.length} corridor tiles aren't downloaded. A dirt connection might exist there.</p>` : ''}`,
-        missing.length ? [['Use this route', 'ok', 'primary'], ['Download missing tiles', 'dl'], ['Cancel', 'x']] : [['Use this route', 'ok', 'primary'], ['Cancel', 'x']], 'pavedwarn');
+        ${missing.length ? `<p class="small warn">${missing.length} corridor tiles aren't downloaded. A dirt connection might exist there.</p>` : ''}
+        <div class="penbox"><label class="small"><b>Paved tolerance</b> <button class="qm" id="penQ" type="button">?</button><br>A paved mile counts as <b id="penV">${S.pavedPenalty}</b>× a dirt mile</label>
+        <input type="range" id="penS" min="1" max="300" step="1" value="${S.pavedPenalty}">
+        <div class="row small muted" style="margin:0;display:flex;justify-content:space-between"><span>Accept pavement</span><span>Avoid pavement</span></div>
+        <div class="small muted penhelp" id="penH">The router adds up a "cost" for every road. Dirt costs about 1 per mile; paved costs this many times more. <b>Low</b>: it will take short paved links to skip long dirt detours (shorter, more paved). <b>High</b>: it will ride many extra dirt miles to avoid even a little pavement (longer, less paved). Move the slider, then tap Re-route.</div></div>`,
+        missing.length ? [['Use this route', 'ok', 'primary'], ['Re-route', 're'], ['Download missing tiles', 'dl'], ['Cancel', 'x']] : [['Use this route', 'ok', 'primary'], ['Re-route', 're'], ['Cancel', 'x']], 'pavedwarn');
+      $('#penS').oninput = e => { S.pavedPenalty = Number(e.target.value); $('#penV').textContent = S.pavedPenalty; saveS(); };
+      $('#penQ').onclick = () => { const h = $('#penH'); h.style.display = h.style.display === 'block' ? 'none' : 'block'; };
+      const v = await vP;
+      if (v === 're') again = true;
       if (v === 'dl') getMissing(missing);
       if (v === 'x') { route = null; $('#routeOut').innerHTML = ''; requestRender(); }
     } else if (usedPass.name === 'strict') toast('All-dirt route found ✔');
   } catch (e) { console.error(e); unbusy(); await modal(`<h2>Routing error</h2><p class="small">${esc(e.message || e)}</p><p class="small muted">On phones this usually means memory ran out. Try a narrower corridor.</p>`); }
   finally { routing = false; unbusy(); }
+  if (again) computeRoute(opts);
 }
 function buildRouteObj(G, result, list, pass) {
   const geom = [], segInfo = [];
