@@ -1228,7 +1228,8 @@ async function computeRoute(opts = {}) {
     route = buildRouteObj(G, result, list, usedPass);
     unbusy();
     renderRoute(); fitRoute();
-    if (usedPass.name !== 'strict' && route.pavedLen > 1) {
+    if (opts.reroute) { if (route.pavedLen > 1) toast(`Rerouted · ${fmtDist(route.pavedLen)} paved (no all-dirt option)`, 4000); }
+    else if (usedPass.name !== 'strict' && route.pavedLen > 1) {
       const top = route.pavedRuns.slice().sort((a, b) => b.len - a.len).slice(0, 6);
       const inter = usedPass.name === 'interstate' && route.interLen > 0;
       const why = S.avoidMode === 'absolute' ? `There is <b>no route using only dirt roads and trails</b> between these points in your downloaded data.` : `Strong mode let short paved links into the route to avoid long dirt detours.`;
@@ -1360,7 +1361,7 @@ function onNavFix() {
   nav.seg = b.i; const along = route.cum[b.i] + b.t * (route.cum[b.i + 1] - route.cum[b.i]); nav.pos = along;
   const off = b.d > 75; nav.offCount = off ? nav.offCount + 1 : 0;
   $('#nav').classList.toggle('off', nav.offCount >= 3); $('#navReroute').style.display = nav.offCount >= 3 ? '' : 'none';
-  if (nav.offCount === 3) { say('Off route'); if (S.autoReroute) reroute(true); }
+  if (nav.offCount >= 3 && S.autoReroute && !rerouting && $('#modalBg').style.display !== 'flex' && Date.now() - (nav.lastReroute || 0) > 45000) { if (nav.offCount === 3) say('Off route'); reroute(true); }
   const remain = route.total - along;
   let si = route.steps.findIndex(s => s.at > along + 8); if (si < 0) si = route.steps.length - 1;
   const st = route.steps[si]; const dTo = Math.max(0, st.at - along);
@@ -1379,12 +1380,12 @@ function onNavFix() {
 }
 let rerouting = false;
 async function reroute(auto) {
-  if (rerouting || !gps || !route) return; rerouting = true;
+  if (rerouting || !gps || !route) return; rerouting = true; nav.lastReroute = Date.now();
   try {
     const along = nav.pos || 0; const remaining = pts.vias.filter(v => { let bd = Infinity, bi = 0; route.geom.forEach((p, j) => { const d = hav(p[0], p[1], v.lat, v.lon); if (d < bd) { bd = d; bi = j; } }); return route.cum[bi] > along; });
     pts.vias = remaining; pts.from = {gps: true}; renderSlots();
-    await computeRoute({silent: true});
-    if (route) { nav.seg = 0; nav.offCount = 0; nav.spoken = {}; $('#nav').classList.remove('off'); $('#navReroute').style.display = 'none'; if (!nav.on) startNav(); toast('Rerouted'); }
+    await computeRoute({silent: true, reroute: true});
+    if (route) { nav.seg = 0; nav.offCount = 0; nav.spoken = {}; $('#nav').classList.remove('off'); $('#navReroute').style.display = 'none'; if (!nav.on) startNav(); }
   } finally { rerouting = false; }
 }
 
