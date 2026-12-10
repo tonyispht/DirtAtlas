@@ -168,7 +168,7 @@ code{background:#000;padding:1px 5px;border-radius:5px;font-size:12px}
       <p class="small muted" style="margin:2px 0 8px">Your usual cruising speeds, used for trip time and arrival estimates. Rough sections are counted 40% slower. Max speed caps every road, paved ones included.</p>
       <div class="set"><label>Paved road avoidance</label>
         <select id="sAvoid"><option value="absolute">Absolute — dirt only; paved only when there is no other way (you'll be told)</option><option value="strong">Strong — allow short paved links to avoid huge dirt detours</option></select></div>
-      <div class="set"><label>Paved penalty when paved must be used: <b id="vPen"></b>× cost per mile</label><input type="range" id="sPen" min="5" max="300" step="5"></div>
+      <div class="set"><label>Paved penalty (Strong mode / fallback): <b id="vPen"></b>× cost per mile</label><input type="range" id="sPen" min="1" max="300" step="1"><div class="small muted">1 = a paved mile counts like a dirt mile. Absolute mode never uses paved if any all-dirt route exists, so use Strong for short paved links.</div></div>
       <div class="set"><label>Roads with no surface info in the map data</label>
         <select id="sUnknown"><option value="allow">Allow, but prefer known dirt</option><option value="dirt">Treat as dirt (rural West)</option><option value="avoid">Treat as paved (avoid)</option></select></div>
       <div class="set"><label>Trail style: <b id="vStyle"></b></label><input type="range" id="sStyle" min="0" max="1" step="0.05"><div class="row small muted" style="margin:0"><span>Smooth gravel</span><span style="text-align:right">Rough / technical</span></div></div>
