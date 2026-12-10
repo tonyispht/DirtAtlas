@@ -490,6 +490,8 @@ async function importTileElements(key, els) {
 const DATA_URL = 'https://github.com/tonyispht/DirtAtlas/releases/download/data/';
 const FD = {};
 const hasFast = () => !!(window.Android && Android.dlStart);
+let LAND = null;
+function landTiles() { if (!LAND) { LAND = new Set(); for (const [ab] of STATES) for (const k of stateTiles(ab)) LAND.add(k); } return LAND; }
 function statesForTiles(keys) { const need = new Set(keys), out = []; for (const [ab] of STATES) { if (stateTiles(ab).some(k => need.has(k))) out.push(ab); } return out; }
 function getMissing(missing) {
   if (hasFast()) { const sts = statesForTiles(missing); sts.forEach(fastState); openTab('data'); toast(sts.length ? `Fast-downloading ${sts.join(', ')}. Find the route again when done.` : 'No state covers that area'); }
@@ -1176,8 +1178,8 @@ async function computeRoute(opts = {}) {
   if (!A || !B) { startGPS(); toast('Waiting for GPS fix for "My location"…'); return; }
   const list = [A, ...pts.vias, B];
   const keys = corridorTiles(list, S.corridorKm);
-  const have = keys.filter(k => tindex.has(k)), missing = keys.filter(k => !tindex.has(k));
-  const endMissing = list.filter(p => !tindex.has(tileKey(p.lat, p.lon))).length;
+  const have = keys.filter(k => tindex.has(k)), land = landTiles(), missing = keys.filter(k => !tindex.has(k) && land.has(k));
+  const endMissing = list.filter(p => { const k = tileKey(p.lat, p.lon); return !tindex.has(k) && land.has(k); }).length;
   if (!opts.silent && missing.length) {
     const v = await modal(`<h2>Offline data missing</h2><p>${missing.length} of ${keys.length} tiles in this route's search corridor aren't downloaded${endMissing ? ', including the area around a start/end point' : ''}.</p><p class="muted small">A dirt connection may run through the missing area. Download them for the best route (you need a connection for this).</p>`,
       endMissing ? [[hasFast() ? '⬇ Download states (fast)' : '⬇ Download corridor', 'dl', 'primary'], ['Cancel', null]] : [[hasFast() ? '⬇ Download states (fast)' : '⬇ Download corridor', 'dl', 'primary'], ['Route with what I have', 'go'], ['Cancel', null]]);
@@ -1440,7 +1442,7 @@ $('#bDlView').onclick = () => {
 };
 $('#bDlCorr').onclick = () => {
   const A = resolvePt(pts.from), B = resolvePt(pts.to); if (!A || !B) { toast('Set a start and destination first'); return; }
-  const keys = corridorTiles([A, ...pts.vias, B], S.corridorKm).filter(k => !tindex.has(k)); if (!keys.length) { toast('Corridor already downloaded'); return; } getMissing(keys);
+  const keys = corridorTiles([A, ...pts.vias, B], S.corridorKm).filter(k => !tindex.has(k) && landTiles().has(k)); if (!keys.length) { toast('Corridor already downloaded'); return; } getMissing(keys);
 };
 $('#bUpdOld').onclick = () => { const days = +$('#updDays').value || 90; const cut = Date.now() - days * 864e5; const keys = [...tindex].filter(([k, v]) => v.ts < cut).map(([k]) => k); const n = enqueue(keys, true); toast(n ? `${n} tiles queued for update` : `No tiles older than ${days} days`); };
 $('#bWipe').onclick = async () => {
