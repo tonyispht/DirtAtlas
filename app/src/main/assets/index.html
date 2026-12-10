@@ -532,7 +532,11 @@ function stateTiles(ab) {
       if (pts.some(p => pip(p[0], p[1], ring))) set.add(k);
     }
   }
-  return STATE_TILES[ab] = [...set];
+  // order: from the middle of the state outward, so it fills in from the inside and shared border tiles come last
+  let big = st[2][0]; for (const r of st[2]) if (r.length > big.length) big = r;
+  let cx = 0, cy = 0; for (const [x, y] of big) { cx += x; cy += y; } cx /= big.length; cy /= big.length;
+  const kx = Math.cos(cy * D2R), dist = k => { const [s, w] = tileBBox(k); return Math.hypot((w + .25 - cx) * kx, s + .25 - cy); };
+  return STATE_TILES[ab] = [...set].sort((p, q) => dist(p) - dist(q));
 }
 
 /* ---------------- tile memory cache ---------------- */
@@ -1397,7 +1401,7 @@ function updateStateList() {
     const d = document.createElement('div'); d.className = 'state';
     const avg = tindex.size >= 20 ? [...tindex.values()].reduce((a, v) => a + v.bytes, 0) / tindex.size : 2e6;
     const sub = have ? `${have}/${keys.length} tiles · ${fmtBytes(bytes)}${isFinite(oldest) ? ' · ' + new Date(oldest).toLocaleDateString() : ''}` : `${keys.length} tiles · est. ${fmtBytes(keys.length * avg)}`;
-    d.innerHTML = `<div class="nm">${name}<small>${sub}${queued ? ` · ${queued} queued` : ''}</small><div class="prog"><i style="width:${(100 * have / keys.length).toFixed(1)}%"></i></div></div>`;
+    d.innerHTML = `<div class="nm">${name}<small>${sub}${queued ? ` · ${queued} queued` : ''}${have && have < keys.length && !queued ? ' · some from neighboring states (shared border tiles)' : ''}</small><div class="prog"><i style="width:${(100 * have / keys.length).toFixed(1)}%"></i></div></div>`;
     const btn = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; d.appendChild(b); };
     btn('👁', () => pickResult({state: ab}));
     if (have < keys.length) btn(have ? 'Finish' : 'Download', async () => { const left = keys.length - have; if (left > 60 && !(await modal(`<h2>Download ${name}?</h2><p>${left} tiles, roughly ${fmtBytes(left * avg)}. Large states can take a few hours on public servers. The download runs in the background while this page stays open, and picks up where it left off if you close it.</p><p class="small muted">Tip: plug in and use Wi-Fi. Keep the screen on, since phones may pause background tabs.</p>`, [['Start download', true, 'primary'], ['Cancel', false]]))) return; enqueue(keys); }, 'primary');
