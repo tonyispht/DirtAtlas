@@ -101,6 +101,65 @@ h3{margin:14px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.07e
 #nav.off{background:#4a2a1c;border-color:#8a4a2c}
 .kv{display:flex;justify-content:space-between;font-size:13px;padding:3px 0}
 code{background:#000;padding:1px 5px;border-radius:5px;font-size:12px}
+/* compact UI */
+button{padding:7px 10px;border-radius:9px}
+select,input[type=text],input[type=number],input[type=search]{padding:7px 9px;border-radius:9px;min-width:0}
+#fabs button{width:42px;height:42px;border-radius:12px}
+#sheet{background:linear-gradient(#292219,var(--panel) 70px);border-radius:16px 16px 0 0}
+#tabs{padding:6px 8px;gap:4px}
+#tabs button{padding:7px 4px;font-size:14px;white-space:nowrap}
+#tabs button.on{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+#tabs #collapse{flex:0 0 40px}
+#panes{max-height:min(62vh,560px);padding:0 10px 8px}
+.row{gap:6px;margin:6px 0}
+.card{padding:9px;margin:6px 0;border-radius:12px}
+h3{margin:8px 0 4px;font-size:12px}
+.trip{display:flex;gap:6px;margin:2px 0 6px}
+.trip .slots{flex:1;min-width:0}
+.trip .slot{margin:0 0 5px}
+.slot{gap:6px}
+.slot .lbl{width:34px;font-size:11px}
+.slot .x{width:36px;padding:7px 0}
+.trip .side{display:flex;flex-direction:column;gap:5px}
+.trip .side button{width:40px;flex:1;padding:0;min-height:30px}
+#qProfile{flex:1}
+#qMax{flex:0 0 62px;text-align:center}
+.stats b{font-size:17px}
+.bar{height:7px;margin:6px 0 4px}
+.legend{gap:8px;font-size:11px}
+.warn{font-size:12px;margin-top:4px}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;gap:4px}
+.sum b{display:block;font-size:14px}
+.sum span{font-size:10px;color:var(--muted);text-transform:uppercase}
+.sticky{position:sticky;top:0;z-index:2;background:var(--panel);padding:2px 0 4px}
+.seg{display:flex;gap:4px;background:#1a1611;border-radius:10px;padding:3px;margin-bottom:5px}
+.seg button{flex:1;padding:5px;border:0;background:none;color:var(--muted);font-size:13px;font-weight:600}
+.seg button.on{background:var(--panel2);color:var(--accent)}
+.subp{display:none}.subp.on{display:block}
+.state{padding:5px 0;gap:5px;font-size:14px}
+.state .nm small{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.state button{padding:5px 8px}
+.coffee{display:block;text-align:center;background:#ffdd00;color:#111;font-weight:700;font-size:13px;border-radius:9px;padding:6px;margin:2px 0 6px;text-decoration:none}
+details.acc{background:var(--panel2);border:1px solid var(--line);border-radius:11px;margin:5px 0;padding:0 10px}
+details.acc>summary{padding:9px 0;font-weight:600;font-size:14px;cursor:pointer;list-style:none;display:flex;justify-content:space-between}
+details.acc>summary::-webkit-details-marker{display:none}
+details.acc>summary:after{content:"▾";color:var(--muted)}
+details.acc[open]>summary{color:var(--accent)}
+details.acc[open]>summary:after{content:"▴"}
+details.acc[open]{padding-bottom:6px}
+.set{margin:7px 0}
+.set label{margin-bottom:3px;font-size:12px}
+.tog{margin:7px 0;font-size:13px}
+.tog input{width:20px;height:20px;flex:0 0 auto}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
+.grid4 label{font-size:11px;color:var(--muted)}
+.grid4 input{text-align:center;margin-top:2px}
+#modal{padding:14px;max-height:90vh}
+#modal .chips{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+#modal .chips .tog{margin:0;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);font-size:12px;gap:6px}
+#modal .chips .tog:has(input:checked){border-color:var(--accent)}
+#modal .chips .tog input{width:17px;height:17px;margin:0}
+#modal .chips.bg{grid-template-columns:repeat(3,1fr)}
 </style>
 </head>
 <body>
@@ -124,54 +183,62 @@ code{background:#000;padding:1px 5px;border-radius:5px;font-size:12px}
 <div id="ctx"></div>
 <div id="sheet">
   <div id="tabs">
-    <button data-tab="route" class="on">Route</button>
-    <button data-tab="data">Offline data</button>
-    <button data-tab="settings">Settings</button>
+    <button data-tab="route" class="on">🧭 Route</button>
+    <button data-tab="data">💾 Offline</button>
+    <button data-tab="settings">⚙ Settings</button>
     <button id="collapse" title="Show/hide">▴</button>
   </div>
   <div id="panes">
     <div class="pane on" id="pane-route">
-      <div class="slot"><span class="lbl">From</span><button class="pt" id="slot-from"></button></div>
-      <div id="viaSlots"></div>
-      <div class="slot"><span class="lbl">To</span><button class="pt" id="slot-to"></button></div>
-      <div class="row small"><button id="bSwap">⇅ Swap</button><button id="bVia">＋ Via point</button><button id="bClear">Clear</button></div>
-      <div class="row"><select id="qProfile"></select><button class="primary" id="bGo">Find dirt route</button></div>
-      <div class="row small" style="align-items:center"><span style="flex:0 0 auto">Max speed</span><input type="number" id="qMax" min="3" max="120" style="flex:0 0 80px"><span class="spdU muted" style="flex:0 0 auto"></span><span class="muted" style="flex:1">sets trip time</span></div>
+      <div class="trip">
+        <div class="slots">
+          <div class="slot"><span class="lbl">From</span><button class="pt" id="slot-from"></button></div>
+          <div id="viaSlots"></div>
+          <div class="slot"><span class="lbl">To</span><button class="pt" id="slot-to"></button></div>
+        </div>
+        <div class="side"><button id="bSwap" title="Swap" aria-label="Swap">⇅</button><button id="bVia" title="Add via point" aria-label="Add via point">＋</button><button id="bClear" title="Clear" aria-label="Clear">✕</button></div>
+      </div>
+      <div class="row small"><select id="qProfile"></select><span class="muted" style="flex:0 0 auto">Max</span><input type="number" id="qMax" min="3" max="120"><span class="spdU muted" style="flex:0 0 auto"></span></div>
+      <div class="row"><button class="primary" id="bGo">Find dirt route</button></div>
       <div id="routeOut"></div>
     </div>
     <div class="pane" id="pane-data">
       <div class="card small" id="dbWarn" style="display:none;border-color:#8a3a2c;background:#3a1d17"></div>
       <div class="card small">
-        <div class="kv"><span>Downloaded tiles</span><b id="dCount">0</b></div>
-        <div class="kv"><span>Storage used</span><b id="dStore">—</b></div>
-        <div class="kv"><span>Download queue</span><b id="dQueue">idle</b></div>
+        <div class="sum"><div><b id="dCount">0</b><span>Tiles</span></div><div><b id="dStore">—</b><span>Storage</span></div><div><b id="dQueue">idle</b><span>Queue</span></div></div>
         <div class="prog"><i id="dQBar" style="width:0"></i></div>
-        <div class="row"><button id="bQPause">Pause</button><button id="bQClear">Clear queue</button></div>
-        <div id="dErr" class="small" style="color:#ffb3a6;white-space:pre-wrap;max-height:120px;overflow:auto"></div>
-        <div class="row"><button id="bDiag">🩺 Run self-test (storage + servers)</button></div>
+        <div class="row" style="margin-bottom:0"><button id="bQPause">Pause</button><button id="bQClear">Clear queue</button></div>
+        <div id="dErr" class="small" style="color:#ffb3a6;white-space:pre-wrap;max-height:90px;overflow:auto"></div>
       </div>
+      <div class="sticky">
+        <div class="seg"><button class="on" data-sub="subStates">States</button><button data-sub="subTools">Tools &amp; backup</button></div>
+        <input id="stateFilter" type="search" placeholder="Filter states…">
+      </div>
+      <div class="subp on" id="subStates">
       <div class="row"><button id="bDlAll" class="primary">⬇ Download entire US, one state at a time</button></div>
       <p class="small muted" id="allInfo" style="margin:0 0 8px;display:none"></p>
+      <div id="stateList"></div>
+      </div>
+      <div class="subp" id="subTools">
       <div class="row"><button id="bDlView">Download visible area</button><button id="bDlCorr">Download route corridor</button></div>
       <div class="row"><button id="bUpdOld">Update tiles older than</button><input id="updDays" type="number" value="90" min="1" style="flex:0 0 80px"><span class="muted small" style="flex:0 0 auto">days</span></div>
       <div class="row"><button id="bE0">⛽ Import ethanol-free list (GPX/KML/KMZ)</button><button id="bE0Del" style="flex:0 0 auto">Remove</button><input type="file" id="fE0" accept=".gpx,.kml,.kmz,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/octet-stream,application/zip" style="display:none"></div>
       <p class="small muted" id="e0Info" style="margin:0 0 8px"></p>
       <div class="row"><button id="bExport">Export backup</button><button id="bImport">Import backup</button><input type="file" id="fImport" accept=".datlas,application/octet-stream" style="display:none"></div>
-      <h3>States</h3>
-      <input id="stateFilter" type="search" placeholder="Filter states…">
-      <div id="stateList"></div>
+      <div class="row"><button id="bDiag">🩺 Run self-test</button><button class="danger" id="bWipe">Delete ALL data</button></div>
+      <details class="acc"><summary>About tiles</summary>
       <p class="muted small">Each tile is ½°×½° (about 55×45 km). Downloads come from public OpenStreetMap Overpass servers. Every highway, gravel road, track and trail is stored, plus paved roads for linking and fallback. Gas, campsites, water, peaks and towns are stored for offline search. Once a tile is stored, maps, search and routing work without signal.</p>
-      <div class="row"><button class="danger" id="bWipe">Delete ALL offline data</button></div>
+      </details>
+      </div>
     </div>
     <div class="pane" id="pane-settings">
-      <a href="https://buymeacoffee.com/Tonyispht" target="_blank" rel="noopener" style="display:block;text-align:center;background:#ffdd00;color:#111;font-weight:700;border-radius:10px;padding:10px;margin:2px 0 12px;text-decoration:none">☕ Enjoying Dirt Atlas? Buy me a coffee</a>
+      <a href="https://buymeacoffee.com/Tonyispht" target="_blank" rel="noopener" class="coffee">☕ Enjoying Dirt Atlas? Buy me a coffee</a>
+      <details class="acc" open><summary>🏍 Vehicle &amp; speeds</summary>
       <div class="set"><label>Vehicle / travel profile</label><select id="sProfile"></select></div>
-      <h3>Rider</h3>
-      <label class="small" style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="hSpd"> Show current speed</label>
-      <label class="small" style="display:flex;gap:8px;align-items:center;margin:4px 0 8px"><input type="checkbox" id="hLim"> Show speed limit (when mapped)</label>
-      <div class="row small" style="margin:0"><div class="set" style="margin:4px 0"><label>Max speed (<span class="spdU"></span>)</label><input type="number" id="rMax" min="3" max="120"></div><div class="set" style="margin:4px 0"><label>Gravel / dirt roads</label><input type="number" id="rDirt" min="2" max="90"></div></div>
-      <div class="row small" style="margin:0"><div class="set" style="margin:4px 0"><label>4x4 tracks</label><input type="number" id="rTrack" min="1" max="70"></div><div class="set" style="margin:4px 0"><label>Trails</label><input type="number" id="rTrail" min="1" max="50"></div></div>
+      <div class="set"><label>Cruising speeds (<span class="spdU"></span>)</label><div class="grid4"><label>Max<input type="number" id="rMax" min="3" max="120"></label><label>Gravel<input type="number" id="rDirt" min="2" max="90"></label><label>4x4<input type="number" id="rTrack" min="1" max="70"></label><label>Trail<input type="number" id="rTrail" min="1" max="50"></label></div></div>
       <p class="small muted" style="margin:2px 0 8px">Your usual cruising speeds, used for trip time and arrival estimates. Rough sections are counted 40% slower. Max speed caps every road, paved ones included.</p>
+      </details>
+      <details class="acc"><summary>🛣 Routing</summary>
       <div class="set"><label>Paved road avoidance</label>
         <select id="sAvoid"><option value="absolute">Absolute — dirt only; paved only when there is no other way (you'll be told)</option><option value="strong">Strong — allow short paved links to avoid huge dirt detours</option></select></div>
       <div class="set"><label>Paved penalty (Strong mode / fallback): <b id="vPen"></b>× cost per mile</label><input type="range" id="sPen" min="1" max="300" step="1"><div class="small muted">1 = a paved mile counts like a dirt mile. Absolute mode never uses paved if any all-dirt route exists, so use Strong for short paved links.</div></div>
@@ -182,14 +249,22 @@ code{background:#000;padding:1px 5px;border-radius:5px;font-size:12px}
       <div class="tog"><span>Respect access restrictions (private / no motor vehicles)</span><input type="checkbox" id="sAccess"></div>
       <div class="tog"><span>Allow unmarked trails (no motorcycle/ATV tag)</span><input type="checkbox" id="sUnmarked"></div>
       <div class="tog"><span>Avoid seasonal / winter-only roads</span><input type="checkbox" id="sSeasonal"></div>
+      </details>
+      <details class="acc"><summary>🔊 Display &amp; guidance</summary>
+      <label class="tog"><span>Show current speed</span><input type="checkbox" id="hSpd"></label>
+      <label class="tog"><span>Show speed limit (when mapped)</span><input type="checkbox" id="hLim"></label>
       <div class="tog"><span>Voice guidance</span><input type="checkbox" id="sVoice"></div>
       <div class="tog"><span>Auto-reroute when off route</span><input type="checkbox" id="sReroute"></div>
       <div class="set"><label>Units</label><select id="sUnits"><option value="imperial">Miles / feet</option><option value="metric">Kilometers / meters</option></select></div>
+      </details>
+      <details class="acc"><summary>🔧 Advanced</summary>
       <div class="set"><label>Route search corridor width (each side of a straight line): <b id="vCorr"></b></label><input type="range" id="sCorr" min="10" max="200" step="5"></div>
       <div class="set"><label>Max tiles loaded for one route (memory limit)</label><input type="number" id="sMaxT" min="20" max="1000"></div>
       <div class="set"><label>Overpass server (only for downloading)</label><select id="sServer"></select><input type="text" id="sCustom" placeholder="Custom server URL (optional)" style="margin-top:6px"></div>
-      <h3>How it works</h3>
+      </details>
+      <details class="acc"><summary>ℹ How it works</summary>
       <p class="small muted">Routing runs on your device using the roads you've downloaded. In Absolute mode it first searches for a route that uses <b>only</b> unpaved roads, tracks and legal trails, and never interstates. If none exists in your downloaded data, it finds the route with the least paved distance and tells you. Some roads in the map data have no surface info; you choose above how to treat them. The data comes from volunteers and can be wrong or out of date, so check land status, closures and conditions before you go.</p>
+      </details>
     </div>
   </div>
 </div>
@@ -891,10 +966,10 @@ $('#fZoomOut').onclick = () => zoomAt(W/2, H/2, -1);
 $('#fLayers').onclick = () => {
   const ck = (k, label) => `<label class="tog"><span>${label}</span><input type="checkbox" data-l="${k}" ${L[k] ? 'checked' : ''}></label>`;
   const rb = (v, label) => `<label class="tog"><span>${label}</span><input type="radio" name="lb" value="${v}" ${L.base === v ? 'checked' : ''}></label>`;
-  modal(`<h2>Map layers</h2><h3>Background</h3>${rb('none', 'Offline map (works anywhere)')}${rb('topo', 'Topo, needs signal')}${rb('sat', 'Satellite, needs signal')}
-    <h3>Roads</h3>${ck('dirt', '<b style="color:#f0aa3c">Dirt / gravel roads &amp; tracks</b>')}${ck('trails', '<b style="color:#86c46f">Trails</b>')}${ck('unknown', 'Roads with unknown surface')}${ck('paved', 'Paved roads &amp; highways')}${ck('labels', 'Road names')}
-    <h3>Places</h3>${ck('fuel', '⛽ Gas')}${ck('e0', '<b style="color:#2f9e44">E0</b> Ethanol-free gas')}${ck('camp', '🏕 Campgrounds &amp; huts')}${ck('prim', '⛺ Primitive campsites')}${ck('water', '💧 Water')}${ck('peaks', '▲ Peaks &amp; viewpoints')}${ck('towns', 'Towns')}
-    <h3>Other</h3>${ck('rivers', 'Rivers')}${ck('coverage', 'Downloaded-area overlay')}`, [['Done', true, 'primary']]);
+  modal(`<h2>Map layers</h2><h3>Background</h3><div class="chips bg">${rb('none', 'Offline')}${rb('topo', 'Topo 📶')}${rb('sat', 'Satellite 📶')}</div>
+    <h3>Roads</h3><div class="chips">${ck('dirt', '<b style="color:#f0aa3c">Dirt / gravel roads &amp; tracks</b>')}${ck('trails', '<b style="color:#86c46f">Trails</b>')}${ck('unknown', 'Roads with unknown surface')}${ck('paved', 'Paved roads &amp; highways')}${ck('labels', 'Road names')}</div>
+    <h3>Places</h3><div class="chips">${ck('fuel', '⛽ Gas')}${ck('e0', '<b style="color:#2f9e44">E0</b> Ethanol-free gas')}${ck('camp', '🏕 Campgrounds &amp; huts')}${ck('prim', '⛺ Primitive campsites')}${ck('water', '💧 Water')}${ck('peaks', '▲ Peaks &amp; viewpoints')}${ck('towns', 'Towns')}</div>
+    <h3>Other</h3><div class="chips">${ck('rivers', 'Rivers')}${ck('coverage', 'Downloaded-area overlay')}</div>`, [['Done', true, 'primary']]);
   const m = $('#modal');
   m.querySelectorAll('[data-l]').forEach(el => el.onchange = () => { L[el.dataset.l] = el.checked; saveS(); requestRender(); });
   m.querySelectorAll('[name=lb]').forEach(el => el.onchange = () => { L.base = el.value; saveS(); $('#attrib').textContent = 'Map data © OpenStreetMap contributors (ODbL)' + (BASES[L.base] ? ' · ' + BASES[L.base].attr : ''); requestRender(); });
@@ -1433,8 +1508,7 @@ function renderRoute() {
     <div class="bar"><i style="width:${pct(r.dirtLen)}%;background:var(--accent)"></i><i style="width:${pct(r.unknownLen)}%;background:#b7a585"></i><i style="width:${pct(r.pavedLen)}%;background:var(--danger)"></i></div>
     <div class="legend"><span><i style="background:var(--accent)"></i>Dirt ${fmtDist(r.dirtLen)}</span><span><i style="background:#b7a585"></i>Unknown ${fmtDist(r.unknownLen)}</span><span><i style="background:var(--danger)"></i>Paved ${fmtDist(r.pavedLen)}</span>${r.roughLen > 100 ? `<span>Rough ${fmtDist(r.roughLen)}</span>` : ''}</div>
     ${warn.join('')}
-    <div class="row"><button class="primary" id="bNav">▶ Start navigation</button></div>
-    <div class="row small"><button id="bSteps">Directions (${r.steps.length})</button><button id="bGpx">Export GPX</button><button id="bFit">Show all</button></div>
+    <div class="row small"><button class="primary" id="bNav" style="flex:2">▶ Start</button><button id="bSteps">Steps (${r.steps.length})</button><button id="bGpx">GPX</button><button id="bFit">Fit</button></div>
     <div class="steps" id="stepList" style="display:none"></div></div>`;
   $('#bNav').onclick = startNav; $('#bGpx').onclick = exportGPX; $('#bFit').onclick = fitRoute;
   $('#bSteps').onclick = () => { const s = $('#stepList'); s.style.display = s.style.display === 'none' ? 'block' : 'none'; };
@@ -1522,6 +1596,14 @@ function collapseSheet() { sheet.classList.remove('open'); $('#collapse').textCo
 document.querySelectorAll('#tabs [data-tab]').forEach(b => b.onclick = () => { if (sheet.classList.contains('open') && b.classList.contains('on')) collapseSheet(); else openTab(b.dataset.tab); });
 $('#collapse').onclick = () => sheet.classList.contains('open') ? collapseSheet() : openTab(document.querySelector('#tabs .on').dataset.tab);
 new ResizeObserver(setSheetVar).observe(sheet);
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.subp').forEach(x => x.classList.toggle('on', x.id === b.dataset.sub));
+  $('#stateFilter').style.display = b.dataset.sub === 'subStates' ? '' : 'none';
+});
+document.querySelectorAll('#pane-settings details').forEach(d => d.querySelector('summary').addEventListener('click', () => {
+  if (!d.open) document.querySelectorAll('#pane-settings details').forEach(x => { if (x !== d) x.open = false; });
+}));
 
 /* ---------------- data UI ---------------- */
 let storeEst = '—';
@@ -1533,6 +1615,7 @@ function updateDataUI() {
   $('#dQBar').style.width = total ? (100 * (Q.done) / total).toFixed(1) + '%' : '0';
   $('#bQPause').textContent = Q.running ? 'Pause' : (Q.failed.length && !Q.list.length ? 'Retry failed' : Q.list.length ? 'Resume' : 'Pause');
   $('#bQPause').disabled = !Q.running && !Q.list.length && !Q.failed.length;
+  $('#bQPause').parentNode.style.display = $('#bQPause').disabled ? 'none' : '';
   if (Q.lastErr) $('#dQueue').title = Q.lastErr;
   $('#dErr').textContent = errLog.length ? 'Recent problems:\n' + errLog.slice(0, 6).join('\n') : '';
   const warn = $('#dbWarn');
