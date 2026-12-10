@@ -44,6 +44,11 @@ class MainActivity : Activity() {
     web.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true; setGeolocationEnabled(true); mediaPlaybackRequiresUserGesture = false }
     web.webViewClient = object : WebViewClient() {
       override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = loader.shouldInterceptRequest(r.url)
+      override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+        if (r.url.host == "appassets.androidplatform.net") return false
+        try { startActivity(Intent(Intent.ACTION_VIEW, r.url)) } catch (e: Exception) {}
+        return true
+      }
     }
     web.webChromeClient = object : WebChromeClient() {
       override fun onGeolocationPermissionsShowPrompt(origin: String, cb: GeolocationPermissions.Callback) {
