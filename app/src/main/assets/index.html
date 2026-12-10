@@ -113,7 +113,7 @@ code{background:#000;padding:1px 5px;border-radius:5px;font-size:12px}
   <button id="fLocate" title="My location">◎</button>
   <button id="fZoomIn" title="Zoom in">＋</button>
   <button id="fZoomOut" title="Zoom out">－</button>
-  <button id="fLayers" title="Show downloaded area" class="on">▦</button>
+  <button id="fLayers" title="Map layers">☰</button>
 </div>
 <div id="pickHint"><span id="pickTxt">Tap the map</span><button id="pickCancel">Cancel</button></div>
 <div id="attrib">Map data © OpenStreetMap contributors (ODbL)</div>
@@ -206,9 +206,26 @@ const F = {ONEWAY:1,ONEWAY_REV:2,PRIVATE:4,MOTOR_NO:8,MOTO_OK:16,ATV_OK:32,MV_OK
 const PAVED_S = new Set(['paved','asphalt','concrete','concrete:plates','concrete:lanes','chipseal','paving_stones','sett','cobblestone','unhewn_cobblestone','metal','wood','brick','bricks','tartan','rubber']);
 const UNPAVED_S = new Set(['unpaved','gravel','fine_gravel','dirt','earth','ground','grass','sand','mud','compacted','pebblestone','rock','rocks','woodchips','soil','clay','stone','salt','shells','snow','ice','grass_paver','dirt/sand','gravel/dirt']);
 const SURFS = ['', 'asphalt','concrete','paved','chipseal','gravel','fine_gravel','compacted','dirt','earth','ground','grass','sand','mud','rock','unpaved','pebblestone','other'];
-const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:''};
+const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{}};
+const LDEF = {base:'none', paved:true, unknown:true, dirt:true, trails:true, rivers:true, fuel:true, camp:true, water:true, peaks:true, towns:true, labels:true, coverage:true};
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('da_settings') || '{}'));
 const saveS = () => localStorage.setItem('da_settings', JSON.stringify(S));
+const L = Object.assign({}, LDEF, S.layers || {}); S.layers = L;
+const BASES = {topo: {url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png', max: 17, attr: 'Topo © OpenTopoMap (CC-BY-SA)'}, sat: {url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 18, attr: 'Imagery © Esri, Maxar, Earthstar Geographics'}};
+const baseImg = new Map();
+function drawBase() {
+  const B = BASES[L.base]; if (!B) return;
+  const zt = Math.max(1, Math.min(B.max, Math.round(view.z))), n = 1 << zt, ts = scale() / n;
+  const [x0, y0] = fromScr(0, 0), [x1, y1] = fromScr(W, H);
+  for (let ty = Math.max(0, Math.floor(y0 * n)); ty <= Math.min(n - 1, Math.floor(y1 * n)); ty++) for (let tx = Math.floor(x0 * n); tx <= Math.floor(x1 * n); tx++) {
+    const wx = ((tx % n) + n) % n, url = B.url.replace('{z}', zt).replace('{x}', wx).replace('{y}', ty);
+    let im = baseImg.get(url);
+    if (!im) { if (!navigator.onLine) continue; im = new Image(); im.crossOrigin = 'anonymous'; im.onload = requestRender; im.src = url; baseImg.set(url, im); if (baseImg.size > 400) baseImg.delete(baseImg.keys().next().value); }
+    if (im.complete && im.naturalWidth) { const [sx, sy] = toScr(tx / n, ty / n); ctx.drawImage(im, sx, sy, ts + 0.5, ts + 0.5); }
+  }
+}
+const clsOn = c => c <= 4 ? L.paved : c === 5 ? L.unknown : c <= 7 ? L.dirt : L.trails;
+const poiOn = t => t === 'fuel' ? L.fuel : t === 'camp' || t === 'wilderness_hut' || t === 'alpine_hut' ? L.camp : t === 'water' ? L.water : (t === 'peak' || t === 'saddle' || t === 'viewpoint') ? L.peaks : L.towns;
 
 /* ---------------- utils ---------------- */
 const D2R = Math.PI / 180, RE = 6371008.8;
@@ -672,6 +689,7 @@ function draw() {
   const sc = scale(), z = view.z;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#1c1813'; ctx.fillRect(0, 0, W, H);
+  drawBase();
   const [vx0, vy0] = fromScr(0, 0), [vx1, vy1] = fromScr(W, H);
   const inView = (a, b, c, d) => c >= vx0 && a <= vx1 && d >= vy0 && b <= vy1;
   // states
@@ -679,9 +697,9 @@ function draw() {
   ctx.fillStyle = '#231e18'; ctx.strokeStyle = z < 9 ? '#5a4c3d' : '#3b3229'; ctx.lineWidth = z < 6 ? 1 : 1.4;
   ctx.beginPath();
   for (const st of stateProj) for (const r of st.rings) { r.forEach(([x, y], i) => { const sx = (x - view.cx) * sc + W/2, sy = (y - view.cy) * sc + H/2; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }); ctx.closePath(); }
-  ctx.fill(); ctx.stroke();
+  if (L.base === 'none') ctx.fill(); ctx.stroke();
   // coverage
-  if (showCoverage && z < 11.5) {
+  if (L.coverage && z < 11.5) {
     const alpha = z < 9 ? 0.32 : 0.18 * (11.5 - z) / 2.5;
     const drawSet = (keys, col) => { ctx.fillStyle = col; ctx.beginPath(); for (const k of keys) { const [s, w, n, e] = tileBBox(k); const x0 = lon2x(w), x1 = lon2x(e), y0 = lat2y(n), y1 = lat2y(s); if (!inView(x0, y0, x1, y1)) continue; const [a, b] = toScr(x0, y0), [c, d] = toScr(x1, y1); ctx.rect(a, b, c - a, d - b); } ctx.fill(); };
     ctx.globalAlpha = alpha; drawSet(tindex.keys(), '#4f9a52'); drawSet(Q.list, '#d9a03a'); if (Q.cur) drawSet([Q.cur], '#ffe066'); ctx.globalAlpha = 1;
@@ -693,9 +711,11 @@ function draw() {
     const wf = Math.max(0.55, Math.min(1.9, (z - 7) / 4.5));
     // rivers
     ctx.strokeStyle = '#2f5d80'; ctx.lineWidth = 1.6 * wf; ctx.setLineDash([]); ctx.beginPath();
+    if (L.rivers)
     for (const t of tiles) for (let r = 0; r < t.rStart.length - 1; r++) for (let i = t.rStart[r]; i < t.rStart[r + 1]; i++) { const sx = (t.rx[i] - view.cx) * sc + W/2, sy = (t.ry[i] - view.cy) * sc + H/2; i === t.rStart[r] ? ctx.moveTo(sx, sy) : ctx.lineTo(sx, sy); }
     ctx.stroke();
     for (const c of DRAW_ORDER) {
+      if (!clsOn(c)) continue;
       if (z < 9.3 && (c === 9 || c === 4 || c === 8)) continue;
       if (z < 10.5 && c === 9) continue;
       const [col, lw, dash] = STYLE[c];
@@ -712,7 +732,7 @@ function draw() {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    if (z >= 13.5) drawLabels(tiles, inView);
+    if (z >= 13.5 && L.labels) drawLabels(tiles, inView);
   }
   drawRoute();
   drawPlaces(tiles, inView);
@@ -740,6 +760,7 @@ function drawPlaces(tiles, inView) {
   const sc = scale(), z = view.z; const occ = new Set();
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   const put = (p, rank) => {
+    if (!poiOn(p.t)) return;
     const sx = (p.x - view.cx) * sc + W/2, sy = (p.y - view.cy) * sc + H/2; if (sx < -50 || sy < -20 || sx > W + 50 || sy > H + 20) return;
     const cell = Math.floor(sx / 90) + ':' + Math.floor(sy / 26); if (occ.has(cell)) return; occ.add(cell);
     const icon = POI_ICON[p.t];
@@ -815,7 +836,18 @@ function onTap(sx, sy) {
 }
 $('#fZoomIn').onclick = () => zoomAt(W/2, H/2, 1);
 $('#fZoomOut').onclick = () => zoomAt(W/2, H/2, -1);
-$('#fLayers').onclick = () => { showCoverage = !showCoverage; $('#fLayers').classList.toggle('on', showCoverage); requestRender(); };
+$('#fLayers').onclick = () => {
+  const ck = (k, label) => `<label class="tog"><span>${label}</span><input type="checkbox" data-l="${k}" ${L[k] ? 'checked' : ''}></label>`;
+  const rb = (v, label) => `<label class="tog"><span>${label}</span><input type="radio" name="lb" value="${v}" ${L.base === v ? 'checked' : ''}></label>`;
+  modal(`<h2>Map layers</h2><h3>Background</h3>${rb('none', 'Offline map (works anywhere)')}${rb('topo', 'Topo, needs signal')}${rb('sat', 'Satellite, needs signal')}
+    <h3>Roads</h3>${ck('dirt', '<b style="color:#f0aa3c">Dirt / gravel roads &amp; tracks</b>')}${ck('trails', '<b style="color:#86c46f">Trails</b>')}${ck('unknown', 'Roads with unknown surface')}${ck('paved', 'Paved roads &amp; highways')}${ck('labels', 'Road names')}
+    <h3>Places</h3>${ck('fuel', '⛽ Gas')}${ck('camp', '⛺ Campsites &amp; huts')}${ck('water', '💧 Water')}${ck('peaks', '▲ Peaks &amp; viewpoints')}${ck('towns', 'Towns')}
+    <h3>Other</h3>${ck('rivers', 'Rivers')}${ck('coverage', 'Downloaded-area overlay')}`, [['Done', true, 'primary']]);
+  const m = $('#modal');
+  m.querySelectorAll('[data-l]').forEach(el => el.onchange = () => { L[el.dataset.l] = el.checked; saveS(); requestRender(); });
+  m.querySelectorAll('[name=lb]').forEach(el => el.onchange = () => { L.base = el.value; saveS(); $('#attrib').textContent = 'Map data © OpenStreetMap contributors (ODbL)' + (BASES[L.base] ? ' · ' + BASES[L.base].attr : ''); requestRender(); });
+};
+$('#attrib').textContent = 'Map data © OpenStreetMap contributors (ODbL)' + (BASES[L.base] ? ' · ' + BASES[L.base].attr : '');
 
 /* context menu */
 function showCtx(sx, sy) {
