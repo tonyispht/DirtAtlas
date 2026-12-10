@@ -490,6 +490,11 @@ async function importTileElements(key, els) {
 const DATA_URL = 'https://github.com/tonyispht/DirtAtlas/releases/download/data/';
 const FD = {};
 const hasFast = () => !!(window.Android && Android.dlStart);
+function statesForTiles(keys) { const need = new Set(keys), out = []; for (const [ab] of STATES) { if (stateTiles(ab).some(k => need.has(k))) out.push(ab); } return out; }
+function getMissing(missing) {
+  if (hasFast()) { const sts = statesForTiles(missing); sts.forEach(fastState); openTab('data'); toast(sts.length ? `Fast-downloading ${sts.join(', ')}. Find the route again when done.` : 'No state covers that area'); }
+  else { enqueue(missing); openTab('data'); toast(`${missing.length} tiles queued. Find the route again once they finish.`); }
+}
 function fastState(ab) { if (FD[ab]) return; FD[ab] = {phase: 'Downloading', a: 0, b: 0}; Android.dlStart(DATA_URL + ab + '.datlas.gz', ab + '.datlas'); requestPersist(); updateStateList(); }
 window.onNativeDl = async (name, st, a, b) => {
   const ab = name.split('.')[0]; const d = FD[ab]; if (!d) return;
@@ -1175,8 +1180,8 @@ async function computeRoute(opts = {}) {
   const endMissing = list.filter(p => !tindex.has(tileKey(p.lat, p.lon))).length;
   if (!opts.silent && missing.length) {
     const v = await modal(`<h2>Offline data missing</h2><p>${missing.length} of ${keys.length} tiles in this route's search corridor aren't downloaded${endMissing ? ', including the area around a start/end point' : ''}.</p><p class="muted small">A dirt connection may run through the missing area. Download them for the best route (you need a connection for this).</p>`,
-      endMissing ? [['⬇ Download corridor', 'dl', 'primary'], ['Cancel', null]] : [['⬇ Download corridor', 'dl', 'primary'], ['Route with what I have', 'go'], ['Cancel', null]]);
-    if (v === 'dl') { enqueue(missing); openTab('data'); toast(`${missing.length} tiles queued. Find the route again once they finish.`); return; }
+      endMissing ? [[hasFast() ? '⬇ Download states (fast)' : '⬇ Download corridor', 'dl', 'primary'], ['Cancel', null]] : [[hasFast() ? '⬇ Download states (fast)' : '⬇ Download corridor', 'dl', 'primary'], ['Route with what I have', 'go'], ['Cancel', null]]);
+    if (v === 'dl') { getMissing(missing); return; }
     if (v !== 'go') return;
   }
   if (!have.length) return;
@@ -1229,7 +1234,7 @@ async function computeRoute(opts = {}) {
         ${top.length ? '<p class="small muted">Longest paved sections:</p><ul class="small">' + top.map(r => `<li>${esc(r.name || 'Unnamed ' + CLS_LABEL[r.cls])} — ${fmtDist(r.len)}</li>`).join('') + '</ul>' : ''}
         ${missing.length ? `<p class="small warn">${missing.length} corridor tiles aren't downloaded. A dirt connection might exist there.</p>` : ''}`,
         missing.length ? [['Use this route', 'ok', 'primary'], ['Download missing tiles', 'dl'], ['Cancel', 'x']] : [['Use this route', 'ok', 'primary'], ['Cancel', 'x']], 'pavedwarn');
-      if (v === 'dl') { enqueue(missing); openTab('data'); }
+      if (v === 'dl') getMissing(missing);
       if (v === 'x') { route = null; $('#routeOut').innerHTML = ''; requestRender(); }
     } else if (usedPass.name === 'strict') toast('All-dirt route found ✔');
   } catch (e) { console.error(e); unbusy(); await modal(`<h2>Routing error</h2><p class="small">${esc(e.message || e)}</p><p class="small muted">On phones this usually means memory ran out. Try a narrower corridor.</p>`); }
@@ -1435,7 +1440,7 @@ $('#bDlView').onclick = () => {
 };
 $('#bDlCorr').onclick = () => {
   const A = resolvePt(pts.from), B = resolvePt(pts.to); if (!A || !B) { toast('Set a start and destination first'); return; }
-  const keys = corridorTiles([A, ...pts.vias, B], S.corridorKm); const n = enqueue(keys); toast(n ? `${n} corridor tiles queued` : 'Corridor already downloaded');
+  const keys = corridorTiles([A, ...pts.vias, B], S.corridorKm).filter(k => !tindex.has(k)); if (!keys.length) { toast('Corridor already downloaded'); return; } getMissing(keys);
 };
 $('#bUpdOld').onclick = () => { const days = +$('#updDays').value || 90; const cut = Date.now() - days * 864e5; const keys = [...tindex].filter(([k, v]) => v.ts < cut).map(([k]) => k); const n = enqueue(keys, true); toast(n ? `${n} tiles queued for update` : `No tiles older than ${days} days`); };
 $('#bWipe').onclick = async () => {
