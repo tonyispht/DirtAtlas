@@ -156,6 +156,10 @@ code{background:#000;padding:1px 5px;border-radius:5px;font-size:12px}
     </div>
     <div class="pane" id="pane-settings">
       <div class="set"><label>Vehicle / travel profile</label><select id="sProfile"></select></div>
+      <h3>Rider</h3>
+      <div class="row small" style="margin:0"><div class="set" style="margin:4px 0"><label>Max speed (<span class="spdU"></span>)</label><input type="number" id="rMax" min="3" max="120"></div><div class="set" style="margin:4px 0"><label>Gravel / dirt roads</label><input type="number" id="rDirt" min="2" max="90"></div></div>
+      <div class="row small" style="margin:0"><div class="set" style="margin:4px 0"><label>4x4 tracks</label><input type="number" id="rTrack" min="1" max="70"></div><div class="set" style="margin:4px 0"><label>Trails</label><input type="number" id="rTrail" min="1" max="50"></div></div>
+      <p class="small muted" style="margin:2px 0 8px">Your usual cruising speeds, used for trip time and arrival estimates. Rough sections are counted 40% slower. Max speed caps every road, paved ones included.</p>
       <div class="set"><label>Paved road avoidance</label>
         <select id="sAvoid"><option value="absolute">Absolute — dirt only; paved only when there is no other way (you'll be told)</option><option value="strong">Strong — allow short paved links to avoid huge dirt detours</option></select></div>
       <div class="set"><label>Paved penalty when paved must be used: <b id="vPen"></b>× cost per mile</label><input type="range" id="sPen" min="5" max="300" step="5"></div>
@@ -206,7 +210,7 @@ const F = {ONEWAY:1,ONEWAY_REV:2,PRIVATE:4,MOTOR_NO:8,MOTO_OK:16,ATV_OK:32,MV_OK
 const PAVED_S = new Set(['paved','asphalt','concrete','concrete:plates','concrete:lanes','chipseal','paving_stones','sett','cobblestone','unhewn_cobblestone','metal','wood','brick','bricks','tartan','rubber']);
 const UNPAVED_S = new Set(['unpaved','gravel','fine_gravel','dirt','earth','ground','grass','sand','mud','compacted','pebblestone','rock','rocks','woodchips','soil','clay','stone','salt','shells','snow','ice','grass_paver','dirt/sand','gravel/dirt']);
 const SURFS = ['', 'asphalt','concrete','paved','chipseal','gravel','fine_gravel','compacted','dirt','earth','ground','grass','sand','mud','rock','unpaved','pebblestone','other'];
-const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{}};
+const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{},maxMph:55,dirtMph:30,trackMph:14,trailMph:8};
 const LDEF = {base:'none', paved:true, unknown:true, dirt:true, trails:true, rivers:true, fuel:true, camp:true, water:true, peaks:true, towns:true, labels:true, coverage:true};
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('da_settings') || '{}'));
 const saveS = () => localStorage.setItem('da_settings', JSON.stringify(S));
@@ -1176,7 +1180,8 @@ function wayInfo(G, gw) { const T = G.wTile[gw], l = G.wLocal[gw]; return {cls: 
 function speedMps(cls, f) {
   const prof = S.profile; let mph;
   if (prof === 'hike') mph = 2.8; else if (prof === 'bike') mph = [0, 14, 14, 14, 13, 12, 10, 7, 6, 6][cls];
-  else mph = [0, 65, 55, 45, 30, 30, 28, 14, 9, 7][cls];
+  else mph = [0, 65, 55, 45, 30, 30, S.dirtMph, S.trackMph, S.trailMph, S.trailMph * 0.8][cls];
+  mph = Math.max(1, Math.min(mph, S.maxMph || 999));
   if (f & F.ROUGH) mph *= 0.6; if (prof === '4x4' && cls >= 7) mph *= 0.8;
   return mph * 0.44704;
 }
@@ -1551,6 +1556,14 @@ $('#fImport').onchange = async e => {
 };
 
 /* ---------------- settings UI ---------------- */
+function recalcTime() { if (!route) return; route.time = route.runs.reduce((t, r) => t + r.len / speedMps(r.cls, r.f), 0); renderRoute(); }
+function bindRider() {
+  const imp = () => S.units === 'imperial', f = 1.609344;
+  const show = () => { document.querySelectorAll('.spdU').forEach(e => e.textContent = imp() ? 'mph' : 'km/h'); [['#rMax', 'maxMph'], ['#rDirt', 'dirtMph'], ['#rTrack', 'trackMph'], ['#rTrail', 'trailMph']].forEach(([id, k]) => $(id).value = Math.round(imp() ? S[k] : S[k] * f)); };
+  [['#rMax', 'maxMph'], ['#rDirt', 'dirtMph'], ['#rTrack', 'trackMph'], ['#rTrail', 'trailMph']].forEach(([id, k]) => $(id).addEventListener('change', e => { const v = +e.target.value; if (!(v > 0)) return show(); S[k] = imp() ? v : v / f; saveS(); recalcTime(); }));
+  $('#sUnits').addEventListener('input', () => setTimeout(show, 0));
+  show();
+}
 function bindSettings() {
   const fillSel = (sel, opts, val) => { sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join(''); sel.value = val; };
   fillSel($('#sProfile'), PROFILES, S.profile); fillSel($('#qProfile'), PROFILES, S.profile);
@@ -1568,7 +1581,7 @@ function bindSettings() {
 
 /* ---------------- boot ---------------- */
 (async function boot() {
-  resize(); updateNet(); bindSettings(); renderSlots(); setSheetVar();
+  resize(); updateNet(); bindSettings(); bindRider(); renderSlots(); setSheetVar();
   try { await openDB(); await loadIndex(); await loadPlaces(); }
   catch (e) { dbError = String(e && e.message || e); updateDataUI(); await modal(`<h2>Storage unavailable</h2><p class="small">This browser blocked offline storage (IndexedDB): ${esc(e.message || e)}. Use Chrome or Firefox, and don't use a private/incognito window.</p>`); }
   updateDataUI(); requestRender();
