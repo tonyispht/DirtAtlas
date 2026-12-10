@@ -14,7 +14,7 @@ PLACES = {'city', 'town', 'village', 'hamlet', 'locality'}
 NAT = {'peak', 'saddle', 'spring'}
 TOUR = {'camp_site', 'viewpoint', 'wilderness_hut', 'alpine_hut'}
 AMEN = {'fuel', 'drinking_water'}
-POI_KEEP = {'name', 'place', 'natural', 'tourism', 'amenity', 'brand', 'ele'}
+POI_KEEP = {'name', 'place', 'natural', 'tourism', 'amenity', 'brand', 'ele', 'fuel:ethanol_free', 'fuel:e0', 'description', 'note'}
 
 def tk(lat, lon): return f"{math.floor(lat / TILE)}_{math.floor(lon / TILE)}"
 def touched(pts):

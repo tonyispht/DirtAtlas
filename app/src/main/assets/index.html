@@ -211,7 +211,7 @@ const PAVED_S = new Set(['paved','asphalt','concrete','concrete:plates','concret
 const UNPAVED_S = new Set(['unpaved','gravel','fine_gravel','dirt','earth','ground','grass','sand','mud','compacted','pebblestone','rock','rocks','woodchips','soil','clay','stone','salt','shells','snow','ice','grass_paver','dirt/sand','gravel/dirt']);
 const SURFS = ['', 'asphalt','concrete','paved','chipseal','gravel','fine_gravel','compacted','dirt','earth','ground','grass','sand','mud','rock','unpaved','pebblestone','other'];
 const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{},maxMph:55,dirtMph:30,trackMph:14,trailMph:8};
-const LDEF = {base:'none', paved:true, unknown:true, dirt:true, trails:true, rivers:true, fuel:true, camp:true, water:true, peaks:true, towns:true, labels:true, coverage:true};
+const LDEF = {base:'none', paved:true, unknown:true, dirt:true, trails:true, rivers:true, fuel:true, e0:true, camp:true, water:true, peaks:true, towns:true, labels:true, coverage:true};
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('da_settings') || '{}'));
 const saveS = () => localStorage.setItem('da_settings', JSON.stringify(S));
 const L = Object.assign({}, LDEF, S.layers || {}); S.layers = L;
@@ -544,11 +544,14 @@ window.onNativeDl = async (name, st, a, b) => {
   } catch (e) { await modal(`<h2>Install failed</h2><p class="small">${esc(e.message || e)}</p>`); }
   finally { Android.dlDelete(name); delete FD[ab]; lastGraph = null; updateDataUI(); updateStateList(); requestRender(); }
 };
+const E0RX = /ethanol[\s-]*free|non[\s-]*ethanol|no[\s-]*ethanol|pure[\s-]*gas|rec(reational)?[\s-]*(fuel|gas)|\be0\b/i;
+function isE0(t) { return /^yes/i.test(t['fuel:ethanol_free'] || t['fuel:e0'] || '') || E0RX.test((t.name || '') + ' ' + (t.description || '') + ' ' + (t.note || '')); }
 function mkPoi(t, lat, lon) {
   let ty = t.place || (t.amenity === 'fuel' ? 'fuel' : t.amenity === 'drinking_water' ? 'water' : t.tourism === 'camp_site' ? 'camp' : t.tourism ? t.tourism : t.natural === 'spring' ? 'water' : t.natural || 'poi');
   let name = t.name || (ty === 'fuel' ? (t.brand || 'Fuel') : ty === 'water' ? 'Water' : ty === 'camp' ? 'Campsite' : ty);
   const o = {n: name, t: ty, lat: +lat.toFixed(6), lon: +lon.toFixed(6)};
   if (t.ele) o.e = t.ele;
+  if (ty === 'fuel' && isE0(t)) o.e0 = 1;
   return o;
 }
 function recBytes(r) { let b = 0; for (const k in r) if (r[k] && r[k].byteLength) b += r[k].byteLength; return b + JSON.stringify(r.names).length + JSON.stringify(r.pois).length; }
@@ -764,10 +767,11 @@ function drawPlaces(tiles, inView) {
   const sc = scale(), z = view.z; const occ = new Set();
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   const put = (p, rank) => {
-    if (!poiOn(p.t)) return;
+    if (!(p.e0 ? L.e0 || L.fuel : poiOn(p.t))) return;
     const sx = (p.x - view.cx) * sc + W/2, sy = (p.y - view.cy) * sc + H/2; if (sx < -50 || sy < -20 || sx > W + 50 || sy > H + 20) return;
     const cell = Math.floor(sx / 90) + ':' + Math.floor(sy / 26); if (occ.has(cell)) return; occ.add(cell);
     const icon = POI_ICON[p.t];
+    if (p.e0) { ctx.fillStyle = '#2f9e44'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 7); ctx.fill(); ctx.stroke(); ctx.font = '700 9px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText('E0', sx, sy + 1); ctx.textAlign = 'left'; if (z >= 11) { ctx.font = '700 11px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = '#1c1813'; ctx.strokeText(p.n, sx + 13, sy); ctx.fillStyle = '#8ce99a'; ctx.fillText(p.n, sx + 13, sy); } return; }
     if (icon) { ctx.font = '14px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = p.t === 'peak' ? '#c9b89c' : '#fff'; ctx.fillText(icon, sx, sy); ctx.textAlign = 'left'; if (z >= 13) { ctx.font = '11px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = '#1c1813'; ctx.strokeText(p.n, sx + 10, sy); ctx.fillStyle = '#cdbfa8'; ctx.fillText(p.n, sx + 10, sy); } return; }
     ctx.fillStyle = '#f0e7d8'; ctx.beginPath(); ctx.arc(sx, sy, rank <= 2 ? 3.5 : 2.5, 0, 7); ctx.fill();
     ctx.font = (rank <= 2 ? '700 13px' : '12px') + ' system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = '#1c1813'; ctx.strokeText(p.n, sx + 6, sy); ctx.fillStyle = rank <= 2 ? '#fff4e2' : '#ddd2c0'; ctx.fillText(p.n, sx + 6, sy);
@@ -775,11 +779,12 @@ function drawPlaces(tiles, inView) {
   if (z < 10) {
     const maxRank = z < 6 ? 1 : z < 7.5 ? 2 : z < 9 ? 3 : 4;
     const list = PLACES.filter(p => PLACE_RANK[p.t] && PLACE_RANK[p.t] <= maxRank && p.x >= view.cx - W/2/sc && p.x <= view.cx + W/2/sc && p.y >= view.cy - H/2/sc && p.y <= view.cy + H/2/sc);
+    if (L.e0 && z >= 6.5) PLACES.filter(p => p.e0 && p.x >= view.cx - W/2/sc && p.x <= view.cx + W/2/sc && p.y >= view.cy - H/2/sc && p.y <= view.cy + H/2/sc).slice(0, 200).forEach(p => put(p, 3));
     list.sort((a, b) => PLACE_RANK[a.t] - PLACE_RANK[b.t]).slice(0, 300).forEach(p => put(p, PLACE_RANK[p.t]));
   } else {
     const all = []; for (const t of tiles) for (const p of t.pois) all.push(p);
-    all.sort((a, b) => (PLACE_RANK[a.t] || (POI_ICON[a.t] ? 3.5 : 9)) - (PLACE_RANK[b.t] || (POI_ICON[b.t] ? 3.5 : 9)));
-    for (const p of all) { const r = PLACE_RANK[p.t]; if (!r && !POI_ICON[p.t]) continue; if (!r && z < 11) continue; if (p.t === 'water' && z < 12.5) continue; put(p, r || 5); }
+    all.sort((a, b) => (b.e0 || 0) - (a.e0 || 0) || (PLACE_RANK[a.t] || (POI_ICON[a.t] ? 3.5 : 9)) - (PLACE_RANK[b.t] || (POI_ICON[b.t] ? 3.5 : 9)));
+    for (const p of all) { const r = PLACE_RANK[p.t]; if (!r && !POI_ICON[p.t]) continue; if (!r && z < 11 && !p.e0) continue; if (p.t === 'water' && z < 12.5) continue; put(p, r || 5); }
   }
 }
 function drawScale() {
@@ -845,7 +850,7 @@ $('#fLayers').onclick = () => {
   const rb = (v, label) => `<label class="tog"><span>${label}</span><input type="radio" name="lb" value="${v}" ${L.base === v ? 'checked' : ''}></label>`;
   modal(`<h2>Map layers</h2><h3>Background</h3>${rb('none', 'Offline map (works anywhere)')}${rb('topo', 'Topo, needs signal')}${rb('sat', 'Satellite, needs signal')}
     <h3>Roads</h3>${ck('dirt', '<b style="color:#f0aa3c">Dirt / gravel roads &amp; tracks</b>')}${ck('trails', '<b style="color:#86c46f">Trails</b>')}${ck('unknown', 'Roads with unknown surface')}${ck('paved', 'Paved roads &amp; highways')}${ck('labels', 'Road names')}
-    <h3>Places</h3>${ck('fuel', '⛽ Gas')}${ck('camp', '⛺ Campsites &amp; huts')}${ck('water', '💧 Water')}${ck('peaks', '▲ Peaks &amp; viewpoints')}${ck('towns', 'Towns')}
+    <h3>Places</h3>${ck('fuel', '⛽ Gas')}${ck('e0', '<b style="color:#2f9e44">E0</b> Ethanol-free gas')}${ck('camp', '⛺ Campsites &amp; huts')}${ck('water', '💧 Water')}${ck('peaks', '▲ Peaks &amp; viewpoints')}${ck('towns', 'Towns')}
     <h3>Other</h3>${ck('rivers', 'Rivers')}${ck('coverage', 'Downloaded-area overlay')}`, [['Done', true, 'primary']]);
   const m = $('#modal');
   m.querySelectorAll('[data-l]').forEach(el => el.onchange = () => { L[el.dataset.l] = el.checked; saveS(); requestRender(); });
@@ -953,6 +958,12 @@ function doSearch() {
   const m = /^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(q);
   if (m) { let la = +m[1], lo = +m[2]; if (Math.abs(la) > 90) [la, lo] = [lo, la]; items.push({n: `${la.toFixed(5)}, ${lo.toFixed(5)}`, sub: 'Coordinates', lat: la, lon: lo}); }
   for (const st of STATES) if (st[1].toLowerCase().startsWith(q) || st[0].toLowerCase() === q) items.push({n: st[1], sub: 'State · zoom to', state: st[0]});
+  if (/ethanol|non.?eth|^e0|rec.?fuel|pure.?gas/.test(q)) {
+    const la = gps ? gps.lat : y2lat(view.cy), lo = gps ? gps.lon : x2lon(view.cx);
+    const e = PLACES.filter(p => p.e0).map(p => [hav(la, lo, p.lat, p.lon), p]).sort((a, b) => a[0] - b[0]).slice(0, 30);
+    for (const [d, p] of e) items.push({n: p.n, sub: 'E0 ethanol-free · ' + fmtDist(d), lat: p.lat, lon: p.lon});
+    if (!e.length) items.push({n: 'No ethanol-free stations in downloaded data', sub: 'Only stations tagged ethanol-free in OpenStreetMap are known. Re-download states after data update.'});
+  }
   const scored = [];
   for (const p of PLACES) { const n = p.n.toLowerCase(); let s = n === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : -1; if (s < 0) continue; s += (PLACE_RANK[p.t] || 4) * 0.15; scored.push([s, p]); }
   scored.sort((a, b) => a[0] - b[0]);
