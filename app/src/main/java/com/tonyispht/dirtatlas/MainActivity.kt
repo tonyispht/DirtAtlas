@@ -99,7 +99,8 @@ class MainActivity : Activity() {
     web.evaluateJavascript("(window.dashBack&&window.dashBack())?1:0") { r -> if (r != "1") backOrExit() }
   }
   private fun backOrExit() { if (web.canGoBack()) web.goBack() else super.onBackPressed() }
-  private fun setImmersive(on: Boolean) {
+  // Named applyImmersive (not setImmersive): android.app.Activity already has a public setImmersive(boolean)
+  private fun applyImmersive(on: Boolean) {
     if (Build.VERSION.SDK_INT >= 30) {
       val c = window.insetsController ?: return
       if (on) { c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; c.hide(WindowInsets.Type.systemBars()) }
@@ -141,7 +142,7 @@ class MainActivity : Activity() {
     @JavascriptInterface fun speak(t: String) { tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "da") }
     @JavascriptInterface fun keepScreenOn(on: Boolean) = runOnUiThread {
       if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    @JavascriptInterface fun immersive(on: Boolean) { runOnUiThread { setImmersive(on) } }
+    @JavascriptInterface fun immersive(on: Boolean) { runOnUiThread { applyImmersive(on) } }
     @JavascriptInterface fun orientation(mode: String) { runOnUiThread { setOrient(mode) } }
     @JavascriptInterface fun fileBegin(name: String, mime: String): Int {
       val os: OutputStream = if (Build.VERSION.SDK_INT >= 29) {
