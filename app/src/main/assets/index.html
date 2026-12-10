@@ -157,6 +157,8 @@ code{background:#000;padding:1px 5px;border-radius:5px;font-size:12px}
     <div class="pane" id="pane-settings">
       <div class="set"><label>Vehicle / travel profile</label><select id="sProfile"></select></div>
       <h3>Rider</h3>
+      <label class="small" style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="hSpd"> Show current speed</label>
+      <label class="small" style="display:flex;gap:8px;align-items:center;margin:4px 0 8px"><input type="checkbox" id="hLim"> Show speed limit (when mapped)</label>
       <div class="row small" style="margin:0"><div class="set" style="margin:4px 0"><label>Max speed (<span class="spdU"></span>)</label><input type="number" id="rMax" min="3" max="120"></div><div class="set" style="margin:4px 0"><label>Gravel / dirt roads</label><input type="number" id="rDirt" min="2" max="90"></div></div>
       <div class="row small" style="margin:0"><div class="set" style="margin:4px 0"><label>4x4 tracks</label><input type="number" id="rTrack" min="1" max="70"></div><div class="set" style="margin:4px 0"><label>Trails</label><input type="number" id="rTrail" min="1" max="50"></div></div>
       <p class="small muted" style="margin:2px 0 8px">Your usual cruising speeds, used for trip time and arrival estimates. Rough sections are counted 40% slower. Max speed caps every road, paved ones included.</p>
@@ -210,7 +212,7 @@ const F = {ONEWAY:1,ONEWAY_REV:2,PRIVATE:4,MOTOR_NO:8,MOTO_OK:16,ATV_OK:32,MV_OK
 const PAVED_S = new Set(['paved','asphalt','concrete','concrete:plates','concrete:lanes','chipseal','paving_stones','sett','cobblestone','unhewn_cobblestone','metal','wood','brick','bricks','tartan','rubber']);
 const UNPAVED_S = new Set(['unpaved','gravel','fine_gravel','dirt','earth','ground','grass','sand','mud','compacted','pebblestone','rock','rocks','woodchips','soil','clay','stone','salt','shells','snow','ice','grass_paver','dirt/sand','gravel/dirt']);
 const SURFS = ['', 'asphalt','concrete','paved','chipseal','gravel','fine_gravel','compacted','dirt','earth','ground','grass','sand','mud','rock','unpaved','pebblestone','other'];
-const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{},maxMph:55,dirtMph:30,trackMph:14,trailMph:8};
+const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{},maxMph:55,dirtMph:30,trackMph:14,trailMph:8,hudSpd:true,hudLim:true};
 const LDEF = {base:'none', paved:true, unknown:true, dirt:true, trails:true, rivers:true, fuel:true, e0:true, camp:true, water:true, peaks:true, towns:true, labels:true, coverage:true};
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('da_settings') || '{}'));
 const saveS = () => localStorage.setItem('da_settings', JSON.stringify(S));
@@ -292,6 +294,7 @@ async function loadPlaces() {
 }
 
 /* ---------------- OSM classification ---------------- */
+function parseMs(v) { if (!v) return 0; const m = /^(\d+(?:\.\d+)?)/.exec(v); if (!m) return 0; let n = +m[1]; if (!/mph/i.test(v)) n /= 1.609344; return Math.min(255, Math.round(n)); }
 function classify(t) {
   const h = t.highway || '';
   const surf = (t.surface || '').split(';')[0].trim();
@@ -326,7 +329,7 @@ function classify(t) {
   if ((t.seasonal && t.seasonal !== 'no') || t.winter_road === 'yes' || t.ice_road === 'yes') f |= F.SEASONAL;
   if (cls === 9) { if (f & (F.MOTO_OK | F.ATV_OK | F.MV_OK)) cls = 8; if (sc === 1) f |= F.PAVED_PATH; }
   let si = SURFS.indexOf(surf); if (si < 0) si = surf ? SURFS.length - 1 : 0;
-  return {cls, f, si};
+  return {cls, f, si, ms: parseMs(t.maxspeed)};
 }
 const isPaved = (cls, f) => (cls >= 1 && cls <= 4) || ((cls === 8 || cls === 9) && (f & F.PAVED_PATH));
 const surfCat = (cls, f) => isPaved(cls, f) ? 'paved' : cls === 5 ? 'unknown' : 'dirt';
@@ -465,12 +468,12 @@ function assemble(key, nodes, kept, pois, rivers) {
   const nN = ids.length, idx = new Map();
   const lat = new Float32Array(nN), lon = new Float32Array(nN);
   for (let i = 0; i < nN; i++) { idx.set(ids[i], i); const p = nodes.get(ids[i]); lat[i] = p[0]; lon[i] = p[1]; }
-  const nW = kept.length, wIds = new Float64Array(nW), wCls = new Uint8Array(nW), wFlags = new Uint16Array(nW), wSurf = new Uint8Array(nW), wName = new Int32Array(nW), wStart = new Uint32Array(nW + 1);
+  const nW = kept.length, wIds = new Float64Array(nW), wCls = new Uint8Array(nW), wFlags = new Uint16Array(nW), wSurf = new Uint8Array(nW), wName = new Int32Array(nW), wSpd = new Uint8Array(nW), wStart = new Uint32Array(nW + 1);
   let total = 0; for (const k of kept) total += k.ns.length;
   const wNodes = new Uint32Array(total), names = [], nameIdx = new Map(), count = new Uint8Array(nN), jf = new Uint8Array(nN);
   let p = 0;
   kept.forEach((k, i) => {
-    wIds[i] = k.id; wCls[i] = k.c.cls; wFlags[i] = k.c.f; wSurf[i] = k.c.si;
+    wIds[i] = k.id; wCls[i] = k.c.cls; wFlags[i] = k.c.f; wSurf[i] = k.c.si; wSpd[i] = k.c.ms || 0;
     if (k.label) { let ni = nameIdx.get(k.label); if (ni === undefined) { ni = names.length; names.push(k.label); nameIdx.set(k.label, ni); } wName[i] = ni; } else wName[i] = -1;
     wStart[i] = p;
     for (let j = 0; j < k.ns.length; j++) { const li = idx.get(k.ns[j]); wNodes[p++] = li; if (count[li] < 250) count[li]++; }
@@ -486,11 +489,11 @@ function assemble(key, nodes, kept, pois, rivers) {
   let rc = 0; for (const g of rivers) rc += g.length;
   const rStart = new Uint32Array(rivers.length + 1), rCoords = new Float32Array(rc * 2); let q = 0;
   rivers.forEach((g, i) => { rStart[i] = q / 2; for (const pt of g) { rCoords[q++] = pt.lat; rCoords[q++] = pt.lon; } }); rStart[rivers.length] = q / 2;
-  return {key, v: 1, ts: Date.now(), nodeIds: ids, lat, lon, jf, wIds, wCls, wFlags, wSurf, wName, wStart, wNodes, names, pois, rStart, rCoords};
+  return {key, v: 1, ts: Date.now(), nodeIds: ids, lat, lon, jf, wIds, wCls, wFlags, wSurf, wName, wSpd, wStart, wNodes, names, pois, rStart, rCoords};
 }
 function recParts(r) {
   const nodes = new Map(); for (let i = 0; i < r.nodeIds.length; i++) nodes.set(r.nodeIds[i], [r.lat[i], r.lon[i]]);
-  const kept = []; for (let w = 0; w < r.wIds.length; w++) { const ns = []; for (let p = r.wStart[w]; p < r.wStart[w + 1]; p++) ns.push(r.nodeIds[r.wNodes[p]]); kept.push({id: r.wIds[w], c: {cls: r.wCls[w], f: r.wFlags[w], si: r.wSurf[w]}, ns, label: r.wName[w] >= 0 ? r.names[r.wName[w]] : ''}); }
+  const kept = []; for (let w = 0; w < r.wIds.length; w++) { const ns = []; for (let p = r.wStart[w]; p < r.wStart[w + 1]; p++) ns.push(r.nodeIds[r.wNodes[p]]); kept.push({id: r.wIds[w], c: {cls: r.wCls[w], f: r.wFlags[w], si: r.wSurf[w], ms: r.wSpd ? r.wSpd[w] : 0}, ns, label: r.wName[w] >= 0 ? r.names[r.wName[w]] : ''}); }
   const rivers = []; for (let i = 0; i < r.rStart.length - 1; i++) { const g = []; for (let j = r.rStart[i]; j < r.rStart[i + 1]; j++) g.push({lat: r.rCoords[j * 2], lon: r.rCoords[j * 2 + 1]}); if (g.length) rivers.push(g); }
   return {nodes, kept, pois: r.pois || [], rivers};
 }
@@ -882,11 +885,36 @@ function startGPS() {
     const c = p.coords; let hd = c.heading;
     if ((hd == null || isNaN(hd)) && gps && hav(gps.lat, gps.lon, c.latitude, c.longitude) > 8) hd = bearing(gps.lat, gps.lon, c.latitude, c.longitude);
     else if (hd == null || isNaN(hd)) hd = gps ? gps.hd : null;
-    gps = {lat: c.latitude, lon: c.longitude, acc: c.accuracy, hd, spd: c.speed, t: Date.now()};
+    const prev = gps; gps = {lat: c.latitude, lon: c.longitude, acc: c.accuracy, hd, spd: c.speed, t: Date.now()};
+    if ((gps.spd == null || isNaN(gps.spd)) && prev && gps.t > prev.t) gps.spd = hav(prev.lat, prev.lon, gps.lat, gps.lon) / ((gps.t - prev.t) / 1000);
+    updHud();
     if (follow) { view.cx = lon2x(gps.lon); view.cy = lat2y(gps.lat); }
     if (pts.from && pts.from.gps) renderSlots();
     onNavFix(); requestRender();
   }, err => { toast('GPS: ' + err.message); }, {enableHighAccuracy: true, maximumAge: 2000, timeout: 30000});
+}
+let hudLimT = 0, hudLimV = 0;
+async function limitAt(lat, lon) {
+  const t = await getTile(Math.floor(lat / 0.5) + '_' + Math.floor(lon / 0.5)); if (!t || !t.wSpd) return 0;
+  const kx = 111320 * Math.cos(lat * D2R), ky = 110540; let bd = 30 * 30, best = 0;
+  for (let w = 0; w < t.wIds.length; w++) {
+    let px = 0, py = 0;
+    for (let q = t.wStart[w]; q < t.wStart[w + 1]; q++) {
+      const n = t.wNodes[q], x = (t.lon[n] - lon) * kx, y = (t.lat[n] - lat) * ky;
+      if (q > t.wStart[w]) { const dx = x - px, dy = y - py, L2 = dx * dx + dy * dy; let u = L2 ? -(px * dx + py * dy) / L2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u; const ex = px + u * dx, ey = py + u * dy, d = ex * ex + ey * ey; if (d < bd) { bd = d; best = t.wSpd[w]; } }
+      px = x; py = y;
+    }
+  }
+  return best;
+}
+function updHud() {
+  const h = $('#spdHud'); h.style.display = (S.hudSpd || S.hudLim) && gps ? 'flex' : 'none'; if (!gps) return;
+  const imp = S.units === 'imperial', k = imp ? 2.23694 : 3.6, v = Math.max(0, (gps.spd || 0) * k);
+  $('#hudSpd').style.display = S.hudSpd ? '' : 'none'; $('#hudSpd b').textContent = Math.round(v < 1.5 ? 0 : v); $('#hudSpd small').textContent = imp ? 'mph' : 'km/h';
+  const lim = hudLimV ? Math.round(imp ? hudLimV : hudLimV * 1.609344 / 5) * (imp ? 1 : 5) : 0;
+  $('#hudLim').style.display = S.hudLim && lim ? '' : 'none'; $('#hudLim b').textContent = lim;
+  $('#hudSpd').classList.toggle('over', !!lim && v > lim + (imp ? 5 : 8));
+  if (S.hudLim && Date.now() - hudLimT > 2500) { hudLimT = Date.now(); limitAt(gps.lat, gps.lon).then(m => { if (m !== hudLimV) { hudLimV = m; updHud(); } }).catch(() => {}); }
 }
 function setFollow(on) { follow = on; $('#fLocate').classList.toggle('on', on); }
 $('#fLocate').onclick = () => {
@@ -1574,6 +1602,8 @@ function bindRider() {
   [['#rMax', 'maxMph'], ['#rDirt', 'dirtMph'], ['#rTrack', 'trackMph'], ['#rTrail', 'trailMph']].forEach(([id, k]) => $(id).addEventListener('change', e => { const v = +e.target.value; if (!(v > 0)) return show(); S[k] = imp() ? v : v / f; saveS(); recalcTime(); }));
   $('#sUnits').addEventListener('input', () => setTimeout(show, 0));
   show();
+  [['#hSpd', 'hudSpd'], ['#hLim', 'hudLim']].forEach(([id, k]) => { $(id).checked = S[k] !== false; $(id).addEventListener('change', e => { S[k] = e.target.checked; saveS(); if (S[k]) startGPS(); updHud(); }); });
+  if (S.hudSpd || S.hudLim) startGPS();
 }
 function bindSettings() {
   const fillSel = (sel, opts, val) => { sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join(''); sel.value = val; };
@@ -1604,5 +1634,7 @@ function bindSettings() {
   if (navigator.permissions) navigator.permissions.query({name: 'geolocation'}).then(p => { if (p.state === 'granted') startGPS(); }).catch(() => {});
 })();
 </script>
+<div id="spdHud"><div id="hudSpd"><b>0</b><small>mph</small></div><div id="hudLim"><small>SPEED<br>LIMIT</small><b>0</b></div></div>
+<style>#spdHud{position:fixed;left:10px;top:72px;z-index:30;display:none;gap:8px;pointer-events:none}#hudSpd{background:rgba(20,17,13,.88);color:#fff;border:2px solid #555;border-radius:12px;min-width:62px;padding:4px 8px;text-align:center;display:flex;flex-direction:column;line-height:1}#hudSpd b{font-size:26px}#hudSpd small{font-size:10px;opacity:.75}#hudSpd.over{border-color:#e5533d;color:#ff8a78}#hudLim{background:#fff;color:#111;border:2px solid #111;border-radius:8px;min-width:52px;padding:3px 6px;text-align:center;display:flex;flex-direction:column;line-height:1;box-shadow:0 0 0 2px #fff}#hudLim small{font-size:8px;font-weight:700}#hudLim b{font-size:24px}</style>
 </body>
 </html>
