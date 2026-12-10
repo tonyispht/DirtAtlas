@@ -12,6 +12,12 @@ import android.util.Base64
 import android.view.WindowManager
 import android.webkit.*
 import android.widget.Toast
+import android.app.AlertDialog
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.provider.Settings
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.webkit.WebViewAssetLoader
 import java.io.File
 import java.io.OutputStream
@@ -47,7 +53,24 @@ class MainActivity : Activity() {
     }
     web.addJavascriptInterface(Bridge(), "Android")
     web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+    checkInternet()
   }
+  private fun checkInternet() {
+    val cm = getSystemService(ConnectivityManager::class.java)
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+    if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return // truly offline: fine, app works offline
+    Thread {
+      val ok = try { val c = URL("https://overpass-api.de/api/status").openConnection() as HttpURLConnection; c.connectTimeout = 8000; c.readTimeout = 8000; c.responseCode; c.disconnect(); true } catch (e: Exception) { false }
+      if (!ok) runOnUiThread { askInternet() }
+    }.start()
+  }
+  private fun askInternet() {
+    AlertDialog.Builder(this).setTitle("Allow internet access?")
+      .setMessage("Dirt Atlas needs internet only to download map data. Your phone seems to be blocking it for this app.\n\nIn App info, open Mobile data / Wi-Fi (or Network permissions) and allow both Wi-Fi and mobile data, and turn off data saver restrictions for Dirt Atlas.")
+      .setPositiveButton("Open settings") { _, _ -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+      .setNegativeButton("Not now", null).show()
+  }
+  override fun onResume() { super.onResume(); if (::web.isInitialized) web.evaluateJavascript("window.updateNet&&updateNet()", null) }
   override fun onRequestPermissionsResult(c: Int, p: Array<String>, r: IntArray) {
     if (c == 1) { geoCb?.invoke(geoOrigin, r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED, true); geoCb = null }
   }
