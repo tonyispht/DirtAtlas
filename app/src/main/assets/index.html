@@ -148,6 +148,8 @@ code{background:#000;padding:1px 5px;border-radius:5px;font-size:12px}
       </div>
       <div class="row"><button id="bDlView">Download visible area</button><button id="bDlCorr">Download route corridor</button></div>
       <div class="row"><button id="bUpdOld">Update tiles older than</button><input id="updDays" type="number" value="90" min="1" style="flex:0 0 80px"><span class="muted small" style="flex:0 0 auto">days</span></div>
+      <div class="row"><button id="bE0">⛽ Import ethanol-free list (GPX/KML/KMZ)</button><button id="bE0Del" style="flex:0 0 auto">Remove</button><input type="file" id="fE0" accept=".gpx,.kml,.kmz,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/octet-stream,application/zip" style="display:none"></div>
+      <p class="small muted" id="e0Info" style="margin:0 0 8px"></p>
       <div class="row"><button id="bExport">Export backup</button><button id="bImport">Import backup</button><input type="file" id="fImport" accept=".datlas,application/octet-stream" style="display:none"></div>
       <h3>States</h3>
       <input id="stateFilter" type="search" placeholder="Filter states…">
@@ -269,8 +271,8 @@ const yieldUI = () => new Promise(r => setTimeout(r, 0));
 let db, dbError = null;
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('dirtatlas', 1);
-    r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('tiles'); d.createObjectStore('places'); d.createObjectStore('tindex'); };
+    const r = indexedDB.open('dirtatlas', 2);
+    r.onupgradeneeded = () => { const d = r.result; for (const n of ['tiles', 'places', 'tindex', 'extra']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n); };
     r.onsuccess = () => { db = r.result; res(db); };
     r.onerror = () => rej(r.error);
   });
@@ -288,11 +290,13 @@ async function loadIndex() {
   const vals = await txp('tindex', 'readonly', tx => tx.objectStore('tindex').getAll());
   tindex.clear(); keys.forEach((k, i) => tindex.set(k, vals[i]));
 }
-let PLACES = [];  // global place list for search/low zoom
+let PLACES = [], EXT_E0 = [];  // global place list for search/low zoom
 async function loadPlaces() {
   const all = await txp('places', 'readonly', tx => tx.objectStore('places').getAll());
   const seen = new Set(); PLACES = [];
   for (const arr of all) for (const p of arr) { const id = p.n + '|' + p.lat.toFixed(4) + p.lon.toFixed(4); if (seen.has(id)) continue; seen.add(id); p.x = lon2x(p.lon); p.y = lat2y(p.lat); PLACES.push(p); }
+  try { EXT_E0 = (await txp('extra', 'readonly', tx => tx.objectStore('extra').get('e0'))) || []; } catch (e) { EXT_E0 = []; }
+  for (const p of EXT_E0) { p.x = lon2x(p.lon); p.y = lat2y(p.lat); PLACES.push(p); }
 }
 
 /* ---------------- OSM classification ---------------- */
@@ -788,6 +792,7 @@ function drawPlaces(tiles, inView) {
     list.sort((a, b) => PLACE_RANK[a.t] - PLACE_RANK[b.t]).slice(0, 300).forEach(p => put(p, PLACE_RANK[p.t]));
   } else {
     const all = []; for (const t of tiles) for (const p of t.pois) all.push(p);
+    if (L.e0 || L.fuel) for (const p of EXT_E0) if (p.x >= view.cx - W/2/sc && p.x <= view.cx + W/2/sc && p.y >= view.cy - H/2/sc && p.y <= view.cy + H/2/sc) all.push(p);
     all.sort((a, b) => (b.e0 || 0) - (a.e0 || 0) || (PLACE_RANK[a.t] || (POI_ICON[a.t] ? 3.5 : 9)) - (PLACE_RANK[b.t] || (POI_ICON[b.t] ? 3.5 : 9)));
     for (const p of all) { const r = PLACE_RANK[p.t]; if (!r && !POI_ICON[p.t]) continue; if (!r && z < 11 && !p.e0) continue; if (p.t === 'water' && z < 12.5) continue; put(p, r || 5); }
   }
@@ -991,7 +996,7 @@ function doSearch() {
   if (/ethanol|non.?eth|^e0|rec.?fuel|pure.?gas/.test(q)) {
     const la = gps ? gps.lat : y2lat(view.cy), lo = gps ? gps.lon : x2lon(view.cx);
     const e = PLACES.filter(p => p.e0).map(p => [hav(la, lo, p.lat, p.lon), p]).sort((a, b) => a[0] - b[0]).slice(0, 30);
-    for (const [d, p] of e) items.push({n: p.n, sub: 'E0 ethanol-free · ' + fmtDist(d), lat: p.lat, lon: p.lon});
+    for (const [d, p] of e) items.push({n: p.n, sub: 'E0 · ' + fmtDist(d) + (p.d ? ' · ' + p.d.slice(0, 70) : ''), lat: p.lat, lon: p.lon});
     if (!e.length) items.push({n: 'No ethanol-free stations in downloaded data', sub: 'Only stations tagged ethanol-free in OpenStreetMap are known. Re-download states after data update.'});
   }
   const scored = [];
@@ -1577,6 +1582,38 @@ $('#bExport').onclick = async () => {
   } finally { unbusy(); }
 };
 $('#bImport').onclick = () => $('#fImport').click();
+async function unzipKml(buf) {
+  const v = new DataView(buf); let e = buf.byteLength - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('Not a valid KMZ');
+  let o = v.getUint32(e + 16, true); const n = v.getUint16(e + 10, true);
+  for (let i = 0; i < n; i++) {
+    const m = v.getUint16(o + 10, true), cs = v.getUint32(o + 20, true), nl = v.getUint16(o + 28, true), xl = v.getUint16(o + 30, true), cl = v.getUint16(o + 32, true), lo = v.getUint32(o + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(buf, o + 46, nl)); o += 46 + nl + xl + cl;
+    if (!/\.kml$/i.test(name)) continue;
+    const ds = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true), data = new Uint8Array(buf, ds, cs);
+    if (m === 0) return new TextDecoder().decode(data);
+    return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }
+  throw new Error('No KML inside KMZ');
+}
+function parseE0(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml'), out = [], txt = el => el ? el.textContent.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+  doc.querySelectorAll('wpt').forEach(w => { const la = +w.getAttribute('lat'), lo = +w.getAttribute('lon'); if (isFinite(la) && isFinite(lo)) out.push({n: txt(w.querySelector('name')) || 'Ethanol-free', t: 'fuel', e0: 1, ext: 1, lat: +la.toFixed(6), lon: +lo.toFixed(6), d: txt(w.querySelector('desc'))}); });
+  if (!out.length) doc.querySelectorAll('Placemark').forEach(pm => { const c = pm.querySelector('Point coordinates') || pm.querySelector('coordinates'); if (!c) return; const [lo, la] = c.textContent.trim().split(/[\s,]+/).map(Number); if (isFinite(la) && isFinite(lo)) out.push({n: txt(pm.querySelector('name')) || 'Ethanol-free', t: 'fuel', e0: 1, ext: 1, lat: +la.toFixed(6), lon: +lo.toFixed(6), d: txt(pm.querySelector('description')).slice(0, 200)}); });
+  return out;
+}
+function e0Info() { $('#e0Info').textContent = EXT_E0.length ? EXT_E0.length.toLocaleString() + ' imported ethanol-free stations saved offline.' : 'Import a GPX/KML/KMZ list of ethanol-free stations (e.g. a Pure-Gas.org download) to see them offline.'; }
+$('#bE0').onclick = () => $('#fE0').click();
+$('#fE0').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  toast('Importing ' + f.name + '…');
+  try {
+    const text = /\.kmz$/i.test(f.name) || /zip|kmz/.test(f.type) ? await unzipKml(await f.arrayBuffer()) : await f.text();
+    const list = parseE0(text); if (!list.length) throw new Error('No stations found in that file');
+    await txp('extra', 'readwrite', tx => tx.objectStore('extra').put(list, 'e0'));
+    await loadPlaces(); e0Info(); requestRender(); toast(list.length.toLocaleString() + ' ethanol-free stations imported');
+  } catch (err) { toast('Import failed: ' + err.message); }
+};
+$('#bE0Del').onclick = async () => { await txp('extra', 'readwrite', tx => tx.objectStore('extra').delete('e0')); await loadPlaces(); e0Info(); requestRender(); toast('Imported ethanol-free list removed'); };
 $('#fImport').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   let cancel = false; busy('Importing…', () => cancel = true); let n = 0;
@@ -1625,7 +1662,7 @@ function bindSettings() {
 /* ---------------- boot ---------------- */
 (async function boot() {
   resize(); updateNet(); bindSettings(); bindRider(); renderSlots(); setSheetVar();
-  try { await openDB(); await loadIndex(); await loadPlaces(); }
+  try { await openDB(); await loadIndex(); await loadPlaces(); e0Info(); }
   catch (e) { dbError = String(e && e.message || e); updateDataUI(); await modal(`<h2>Storage unavailable</h2><p class="small">This browser blocked offline storage (IndexedDB): ${esc(e.message || e)}. Use Chrome or Firefox, and don't use a private/incognito window.</p>`); }
   updateDataUI(); requestRender();
   if (!tindex.size) {
