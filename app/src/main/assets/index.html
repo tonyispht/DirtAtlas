@@ -502,7 +502,7 @@ function mergeRec(a, b) {
   const A = recParts(a), B = recParts(b);
   for (const [k, v] of B.nodes) A.nodes.set(k, v);
   const m = new Map(A.kept.map(k => [k.id, k])); for (const k of B.kept) m.set(k.id, k);
-  const ps = new Map(); for (const p of [...A.pois, ...B.pois]) ps.set(p.n + '|' + p.lat + '|' + p.lon, {n: p.n, t: p.t, lat: p.lat, lon: p.lon, e: p.e});
+  const ps = new Map(); for (const p of [...A.pois, ...B.pois]) ps.set(p.n + '|' + p.lat + '|' + p.lon, {n: p.n, t: p.t, lat: p.lat, lon: p.lon, e: p.e, ...(p.e0 ? {e0: 1} : {})});
   const rs = new Map(); for (const g of [...A.rivers, ...B.rivers]) rs.set(g.length + '|' + g[0].lat.toFixed(5) + '|' + g[0].lon.toFixed(5), g);
   return assemble(a.key, A.nodes, [...m.values()], [...ps.values()], [...rs.values()]);
 }
