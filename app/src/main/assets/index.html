@@ -298,7 +298,7 @@ const PAVED_S = new Set(['paved','asphalt','concrete','concrete:plates','concret
 const UNPAVED_S = new Set(['unpaved','gravel','fine_gravel','dirt','earth','ground','grass','sand','mud','compacted','pebblestone','rock','rocks','woodchips','soil','clay','stone','salt','shells','snow','ice','grass_paver','dirt/sand','gravel/dirt']);
 const SURFS = ['', 'asphalt','concrete','paved','chipseal','gravel','fine_gravel','compacted','dirt','earth','ground','grass','sand','mud','rock','unpaved','pebblestone','other'];
 const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{},maxMph:55,dirtMph:30,trackMph:14,trailMph:8,hudSpd:true,hudLim:true};
-const LDEF = {base:'none', paved:true, unknown:true, dirt:true, trails:true, rivers:true, fuel:true, e0:true, camp:true, prim:true, water:true, peaks:true, towns:true, labels:true, coverage:true};
+const LDEF = {base:'none', paved:true, unknown:true, dirt:true, trails:true, rivers:true, fuel:true, e0:true, camp:true, prim:true, water:true, peaks:true, towns:true, tinfo:true, labels:true, coverage:true};
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('da_settings') || '{}'));
 const saveS = () => localStorage.setItem('da_settings', JSON.stringify(S));
 const L = Object.assign({}, LDEF, S.layers || {}); S.layers = L;
@@ -811,6 +811,28 @@ function visibleTileKeys() {
 }
 const POI_ICON = {fuel: '⛽', camp: '🏕', campp: '⛺', water: '💧', peak: '▲', saddle: '⌒', viewpoint: '👁', wilderness_hut: '⌂', alpine_hut: '⌂'};
 const PLACE_RANK = {city: 1, town: 2, village: 3, hamlet: 4, locality: 5};
+/* town population + elevation (bundled places.json: [name,state,lat,lon,elev_ft,pop]) */
+let GAZ = null;
+const gnorm = s => (s || '').toLowerCase().replace(/\bsaint\b/g, 'st').replace(/^(city|town|village|borough|township) of /, '').replace(/[^a-z0-9]/g, '');
+async function loadGaz() {
+  try {
+    const r = await fetch('places.json'); if (!r.ok) return;
+    const a = await r.json(); const m = new Map();
+    for (const g of a) { const k = gnorm(g[0]); let l = m.get(k); if (!l) m.set(k, l = []); l.push(g); }
+    GAZ = m; requestRender();
+  } catch (e) { GAZ = null; }
+}
+function townInfo(p) {
+  if (p._ti !== undefined) return p._ti;
+  let best = null, bd = 1e9;
+  if (GAZ) for (const g of GAZ.get(gnorm(p.n)) || []) { const dy = (g[2] - p.lat) * 111, dx = (g[3] - p.lon) * 111 * Math.cos(p.lat * Math.PI / 180), d = dx * dx + dy * dy; if (d < bd) { bd = d; best = g; } }
+  let ft = best && bd < 144 ? best[4] : null, pop = best && bd < 144 ? best[5] : 0;
+  if (ft == null && p.e && isFinite(parseFloat(p.e))) ft = Math.round(parseFloat(p.e) * 3.28084);
+  const parts = [];
+  if (pop) parts.push('pop ' + pop.toLocaleString());
+  if (ft != null) parts.push(S.units === 'imperial' ? ft.toLocaleString() + ' ft' : Math.round(ft / 3.28084).toLocaleString() + ' m');
+  return p._ti = GAZ ? (parts.join(' · ') || null) : undefined;
+}
 let showCoverage = true;
 
 function draw() {
@@ -896,6 +918,7 @@ function drawPlaces(tiles, inView) {
     if (icon) { ctx.font = '14px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = p.t === 'peak' ? '#c9b89c' : '#fff'; ctx.fillText(icon, sx, sy); ctx.textAlign = 'left'; if (z >= 13) { ctx.font = '11px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = '#1c1813'; ctx.strokeText(p.n, sx + 10, sy); ctx.fillStyle = '#cdbfa8'; ctx.fillText(p.n, sx + 10, sy); } return; }
     ctx.fillStyle = '#f0e7d8'; ctx.beginPath(); ctx.arc(sx, sy, rank <= 2 ? 3.5 : 2.5, 0, 7); ctx.fill();
     ctx.font = (rank <= 2 ? '700 13px' : '12px') + ' system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = '#1c1813'; ctx.strokeText(p.n, sx + 6, sy); ctx.fillStyle = rank <= 2 ? '#fff4e2' : '#ddd2c0'; ctx.fillText(p.n, sx + 6, sy);
+    if (L.tinfo && PLACE_RANK[p.t] && (rank <= 2 || z >= 10.5)) { const ti = townInfo(p); if (ti) { ctx.font = '10px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = '#1c1813'; ctx.strokeText(ti, sx + 6, sy + 13); ctx.fillStyle = '#e0c48a'; ctx.fillText(ti, sx + 6, sy + 13); } }
   };
   if (z < 10) {
     const maxRank = z < 6 ? 1 : z < 7.5 ? 2 : z < 9 ? 3 : 4;
@@ -973,7 +996,7 @@ $('#fLayers').onclick = () => {
   const rb = (v, label) => `<label class="tog"><span>${label}</span><input type="radio" name="lb" value="${v}" ${L.base === v ? 'checked' : ''}></label>`;
   modal(`<h2>Map layers</h2><h3>Background</h3><div class="chips bg">${rb('none', 'Offline')}${rb('topo', 'Topo 📶')}${rb('sat', 'Satellite 📶')}</div>
     <h3>Roads</h3><div class="chips">${ck('dirt', '<b style="color:#f0aa3c">Dirt / gravel roads &amp; tracks</b>')}${ck('trails', '<b style="color:#86c46f">Trails</b>')}${ck('unknown', 'Roads with unknown surface')}${ck('paved', 'Paved roads &amp; highways')}${ck('labels', 'Road names')}</div>
-    <h3>Places</h3><div class="chips">${ck('fuel', '⛽ Gas')}${ck('e0', '<b style="color:#2f9e44">E0</b> Ethanol-free gas')}${ck('camp', '🏕 Campgrounds &amp; huts')}${ck('prim', '⛺ Primitive campsites')}${ck('water', '💧 Water')}${ck('peaks', '▲ Peaks &amp; viewpoints')}${ck('towns', 'Towns')}</div>
+    <h3>Places</h3><div class="chips">${ck('fuel', '⛽ Gas')}${ck('e0', '<b style="color:#2f9e44">E0</b> Ethanol-free gas')}${ck('camp', '🏕 Campgrounds &amp; huts')}${ck('prim', '⛺ Primitive campsites')}${ck('water', '💧 Water')}${ck('peaks', '▲ Peaks &amp; viewpoints')}${ck('towns', 'Towns')}${ck('tinfo', '👥 Town population &amp; elevation')}</div>
     <h3>Other</h3><div class="chips">${ck('rivers', 'Rivers')}${ck('coverage', 'Downloaded-area overlay')}</div>`, [['Done', true, 'primary']]);
   const m = $('#modal');
   m.querySelectorAll('[data-l]').forEach(el => el.onchange = () => { L[el.dataset.l] = el.checked; saveS(); requestRender(); });
@@ -1783,7 +1806,7 @@ function bindSettings() {
   $('#sInter').checked = S.allowInterstate; $('#sAccess').checked = S.respectAccess; $('#sUnmarked').checked = S.allowUnmarked; $('#sSeasonal').checked = S.avoidSeasonal; $('#sVoice').checked = S.voice; $('#sReroute').checked = S.autoReroute;
   const labels = () => { $('#vPen').textContent = S.pavedPenalty; $('#vStyle').textContent = S.style < 0.3 ? 'smooth gravel' : S.style > 0.7 ? 'rough & technical' : 'balanced'; $('#vCorr').textContent = S.units === 'imperial' ? Math.round(S.corridorKm * 0.621) + ' mi' : S.corridorKm + ' km'; };
   labels();
-  const on = (id, key, conv) => { $(id).addEventListener('input', e => { const el = e.target; S[key] = el.type === 'checkbox' ? el.checked : conv ? conv(el.value) : el.value; if (key === 'profile') { $('#sProfile').value = S.profile; $('#qProfile').value = S.profile; } saveS(); labels(); if (key === 'units') { renderRoute(); requestRender(); } }); };
+  const on = (id, key, conv) => { $(id).addEventListener('input', e => { const el = e.target; S[key] = el.type === 'checkbox' ? el.checked : conv ? conv(el.value) : el.value; if (key === 'profile') { $('#sProfile').value = S.profile; $('#qProfile').value = S.profile; } saveS(); labels(); if (key === 'units') { PLACES.forEach(p => delete p._ti); renderRoute(); requestRender(); } }); };
   on('#sProfile', 'profile'); on('#qProfile', 'profile'); on('#sAvoid', 'avoidMode'); on('#sUnknown', 'unknownMode'); on('#sUnits', 'units');
   on('#sPen', 'pavedPenalty', Number); on('#sStyle', 'style', Number); on('#sCorr', 'corridorKm', Number); on('#sMaxT', 'maxTiles', Number); on('#sServer', 'server', Number); on('#sCustom', 'custom');
   on('#sInter', 'allowInterstate'); on('#sAccess', 'respectAccess'); on('#sUnmarked', 'allowUnmarked'); on('#sSeasonal', 'avoidSeasonal'); on('#sVoice', 'voice'); on('#sReroute', 'autoReroute');
@@ -1792,7 +1815,7 @@ function bindSettings() {
 /* ---------------- boot ---------------- */
 (async function boot() {
   resize(); updateNet(); bindSettings(); bindRider(); renderSlots(); setSheetVar();
-  try { await openDB(); await loadIndex(); await loadPlaces(); e0Info(); }
+  try { await openDB(); await loadIndex(); await loadPlaces(); e0Info(); loadGaz(); }
   catch (e) { dbError = String(e && e.message || e); updateDataUI(); await modal(`<h2>Storage unavailable</h2><p class="small">This browser blocked offline storage (IndexedDB): ${esc(e.message || e)}. Use Chrome or Firefox, and don't use a private/incognito window.</p>`); }
   updateDataUI(); requestRender();
   if (!tindex.size) {
