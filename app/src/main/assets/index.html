@@ -277,6 +277,11 @@ textarea{font:inherit;color:inherit;background:#1a1611;border:1px solid var(--li
       <div class="tog"><span>Auto-reroute when off route</span><input type="checkbox" id="sReroute"></div>
       <div class="set"><label>Units</label><select id="sUnits"><option value="imperial">Miles / feet</option><option value="metric">Kilometers / meters</option></select></div>
       </details>
+      <details class="acc"><summary>⬆ App updates</summary>
+      <label class="tog"><span>Check for updates automatically</span><input type="checkbox" id="sAutoUp"></label>
+      <p class="small muted" id="upInfo" style="margin:0 0 6px"></p>
+      <div class="row"><button id="bUpCheck">Check for updates</button></div>
+      </details>
       <details class="acc"><summary>🔧 Advanced</summary>
       <div class="set"><label>Route search corridor width (each side of a straight line): <b id="vCorr"></b></label><input type="range" id="sCorr" min="10" max="200" step="5"></div>
       <div class="set"><label>Max tiles loaded for one route (memory limit)</label><input type="number" id="sMaxT" min="20" max="1000"></div>
@@ -320,7 +325,7 @@ const F = {ONEWAY:1,ONEWAY_REV:2,PRIVATE:4,MOTOR_NO:8,MOTO_OK:16,ATV_OK:32,MV_OK
 const PAVED_S = new Set(['paved','asphalt','concrete','concrete:plates','concrete:lanes','chipseal','paving_stones','sett','cobblestone','unhewn_cobblestone','metal','wood','brick','bricks','tartan','rubber']);
 const UNPAVED_S = new Set(['unpaved','gravel','fine_gravel','dirt','earth','ground','grass','sand','mud','compacted','pebblestone','rock','rocks','woodchips','soil','clay','stone','salt','shells','snow','ice','grass_paver','dirt/sand','gravel/dirt']);
 const SURFS = ['', 'asphalt','concrete','paved','chipseal','gravel','fine_gravel','compacted','dirt','earth','ground','grass','sand','mud','rock','unpaved','pebblestone','other'];
-const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{},maxMph:55,dirtMph:30,trackMph:14,trailMph:8,hudSpd:true,hudLim:true,avoidReports:true};
+const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{},maxMph:55,dirtMph:30,trackMph:14,trailMph:8,hudSpd:true,hudLim:true,avoidReports:true,autoUpdate:true};
 const LDEF = {base:'none', paved:true, unknown:true, dirt:true, trails:true, rivers:true, fuel:true, e0:true, camp:true, prim:true, water:true, peaks:true, towns:true, tinfo:true, labels:true, coverage:true};
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('da_settings') || '{}'));
 const saveS = () => localStorage.setItem('da_settings', JSON.stringify(S));
@@ -1872,6 +1877,7 @@ function bindSettings() {
 </script>
 <script src="trips.js"></script>
 <script src="reports.js"></script>
+<script src="update.js"></script>
 <div id="spdHud"><div id="hudSpd"><b>0</b><small>mph</small></div><div id="hudLim"><small>SPEED<br>LIMIT</small><b>0</b></div></div>
 <style>#spdHud{position:fixed;left:10px;top:72px;z-index:30;display:none;gap:8px;pointer-events:none}#hudSpd{background:rgba(20,17,13,.88);color:#fff;border:2px solid #555;border-radius:12px;min-width:62px;padding:4px 8px;text-align:center;display:flex;flex-direction:column;line-height:1}#hudSpd b{font-size:26px}#hudSpd small{font-size:10px;opacity:.75}#hudSpd.over{border-color:#e5533d;color:#ff8a78}#hudLim{background:#fff;color:#111;border:2px solid #111;border-radius:8px;min-width:52px;padding:3px 6px;text-align:center;display:flex;flex-direction:column;line-height:1;box-shadow:0 0 0 2px #fff}#hudLim small{font-size:8px;font-weight:700}#hudLim b{font-size:24px}</style>
 </body>

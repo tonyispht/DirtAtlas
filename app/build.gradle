@@ -1,7 +1,9 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+// CI release number: each build is published as tag build-N, which the in-app updater compares against
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer
 android {
   namespace 'com.tonyispht.dirtatlas'; compileSdk 34
-  defaultConfig { applicationId 'com.tonyispht.dirtatlas'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+  defaultConfig { applicationId 'com.tonyispht.dirtatlas'; minSdk 24; targetSdk 34; versionCode buildNumber; versionName "1.0.${buildNumber}" }
   signingConfigs { fixed { storeFile file('dirtatlas.keystore'); storePassword 'android'; keyAlias 'dirtatlas'; keyPassword 'android' } }
   buildTypes { debug { signingConfig signingConfigs.fixed }; release { signingConfig signingConfigs.fixed; minifyEnabled false } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
