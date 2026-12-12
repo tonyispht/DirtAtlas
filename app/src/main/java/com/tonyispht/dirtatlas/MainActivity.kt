@@ -25,9 +25,11 @@ import java.net.URL
 import java.util.zip.GZIPInputStream
 import java.io.FilterInputStream
 import java.io.InputStream
+import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import java.io.File
 import java.io.OutputStream
+import java.io.RandomAccessFile
 
 class MainActivity : Activity() {
   private lateinit var web: WebView
@@ -137,6 +139,29 @@ class MainActivity : Activity() {
           js("onNativeDl(${q(name)},'done',$read,$total)")
         } catch (e: Exception) { js("onNativeDl(${q(name)},'error',${q(e.message ?: e.toString())},0)") }
       }.start()
+    }
+    /* trip recording: TrackService logs fixes to a file that trips.js reads */
+    @JavascriptInterface fun trackStart(reset: Boolean): String {
+      if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        runOnUiThread { requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 3) }
+        return "permission"
+      }
+      // only affects whether the "recording" notification is visible; recording works either way
+      if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+        runOnUiThread { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4) }
+      if (reset) TrackService.log(this@MainActivity).delete()
+      return try { ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, TrackService::class.java)); "ok" } catch (e: Exception) { "error" }
+    }
+    @JavascriptInterface fun trackStop() { stopService(Intent(this@MainActivity, TrackService::class.java)) }
+    @JavascriptInterface fun trackRunning(): Boolean = TrackService.running
+    @JavascriptInterface fun trackRead(offset: Int): String {
+      val f = TrackService.log(this@MainActivity)
+      if (offset < 0 || f.length() <= offset) return ""
+      return RandomAccessFile(f, "r").use { r ->
+        val buf = ByteArray(minOf(f.length() - offset, 262144L).toInt())
+        r.seek(offset.toLong()); r.readFully(buf)
+        String(buf, 0, buf.lastIndexOf('\n'.code.toByte()) + 1, Charsets.US_ASCII)
+      }
     }
     @JavascriptInterface fun dlDelete(name: String) { File(File(filesDir, "dl"), name).delete() }
     @JavascriptInterface fun speak(t: String) { tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "da") }

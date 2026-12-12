@@ -1,5 +1,5 @@
 name: Build APK
-on: { push: { branches: [main], paths-ignore: ['tools/**', '.github/workflows/data.yml'] }, workflow_dispatch: {} }
+on: { push: { branches: [main], paths-ignore: ['tools/**', '.github/workflows/data.yml'] }, workflow_dispatch: {}, pull_request: { branches: [main] } }
 permissions: { contents: write }
 jobs:
   build:
@@ -15,4 +15,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: DirtAtlas-apk, path: DirtAtlas.apk }
       - uses: softprops/action-gh-release@v2
+        if: github.event_name != 'pull_request'
         with: { tag_name: 'build-${{ github.run_number }}', name: 'Dirt Atlas build ${{ github.run_number }}', files: DirtAtlas.apk }
