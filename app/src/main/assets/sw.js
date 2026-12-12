@@ -1,6 +1,6 @@
 /* Dirt Atlas service worker (web build). __VERSION__ is replaced with the commit SHA at deploy time. */
 const CACHE = 'dirtatlas-__VERSION__';
-const CORE = ['./', 'index.html', 'dash.js', 'trips.js', 'reports.js', 'shim.js', 'places.json', 'manifest.webmanifest',
+const CORE = ['./', 'index.html', 'dash.js', 'trips.js', 'reports.js', 'update.js', 'shim.js', 'places.json', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

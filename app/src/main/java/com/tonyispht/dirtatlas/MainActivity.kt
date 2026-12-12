@@ -39,6 +39,7 @@ class MainActivity : Activity() {
   private var geoOrigin: String? = null
   private val outs = HashMap<Int, Pair<OutputStream, String>>()
   private var nextId = 1
+  private val updater by lazy { Updater(this) { state, detail -> js("window.onUpdate&&onUpdate(${q(state)},${q(detail)})") } }
 
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
@@ -89,7 +90,7 @@ class MainActivity : Activity() {
       .setPositiveButton("Open settings") { _, _ -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
       .setNegativeButton("Not now", null).show()
   }
-  override fun onResume() { super.onResume(); if (::web.isInitialized) web.evaluateJavascript("window.updateNet&&updateNet()", null) }
+  override fun onResume() { super.onResume(); updater.resume(); if (::web.isInitialized) web.evaluateJavascript("window.updateNet&&updateNet()", null) }
   override fun onRequestPermissionsResult(c: Int, p: Array<String>, r: IntArray) {
     if (c == 1) { geoCb?.invoke(geoOrigin, r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED, true); geoCb = null }
   }
@@ -163,6 +164,8 @@ class MainActivity : Activity() {
         String(buf, 0, buf.lastIndexOf('\n'.code.toByte()) + 1, Charsets.US_ASCII)
       }
     }
+    @JavascriptInterface fun appBuild(): Int = updater.appBuild()
+    @JavascriptInterface fun installUpdate(build: Int) { updater.download(build) }
     @JavascriptInterface fun dlDelete(name: String) { File(File(filesDir, "dl"), name).delete() }
     @JavascriptInterface fun speak(t: String) { tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "da") }
     @JavascriptInterface fun keepScreenOn(on: Boolean) = runOnUiThread {
