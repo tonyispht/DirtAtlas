@@ -109,6 +109,7 @@
     const capped = st.sentAt.filter(t => Date.now() - t < DAY).length >= PER_DAY;
     toast(!share ? 'Saved on this device' : capped ? `Saved. Limit of ${PER_DAY} shared reports a day reached; this one sends later.` : navigator.onLine ? 'Saved. Sharing…' : 'Saved. It will be shared when you are back online.', 4000);
     flush();
+    if (nav.on && route && !route.track && blocksProfile(r) && S.avoidReports && near(route.geom).includes(r)) reroute(true);
   }
   function pickOnMap() {
     startPick('cb', null, 'Tap the road to report', p => reportAt(p.lat, p.lon, 30 * 40075016.7 * Math.cos(p.lat * D2R) / scale()));
