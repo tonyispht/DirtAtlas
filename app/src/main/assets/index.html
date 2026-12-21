@@ -261,6 +261,9 @@ textarea{font:inherit;color:inherit;background:#1a1611;border:1px solid var(--li
       <div class="set"><label>Trail style: <b id="vStyle"></b></label><input type="range" id="sStyle" min="0" max="1" step="0.05"><div class="row small muted" style="margin:0"><span>Smooth gravel</span><span style="text-align:right">Rough / technical</span></div></div>
       <div class="tog"><span>Allow interstates as an absolute last resort (you'll be told)</span><input type="checkbox" id="sInter"></div>
       <div class="tog"><span>Respect access restrictions (private / no motor vehicles)</span><input type="checkbox" id="sAccess"></div>
+      <div class="set"><label>Longest detour to stay on dirt</label><select id="sDetour"><option value="1.3">Small (up to 1.3× the practical route)</option><option value="1.6">Medium (up to 1.6×)</option><option value="2.5">Large (up to 2.5×)</option><option value="0">No limit (dirt at any distance)</option></select></div>
+      <div class="set"><label>Skip short dirt hops off pavement</label><select id="sMinDirt"><option value="0">Off</option><option value="0.25">Under about 1/4 mile</option><option value="0.5">Under about 1/2 mile</option><option value="1">Under about 1 mile</option><option value="2">Under about 2 miles</option></select></div>
+      <div class="set"><label>Unverified old roads (may no longer exist)</label><select id="sOld"><option value="allow">Use like any dirt road</option><option value="avoid">Avoid unless clearly better</option><option value="never">Never use</option></select></div>
       <div class="tog"><span>Allow unmarked trails (no motorcycle/ATV tag)</span><input type="checkbox" id="sUnmarked"></div>
       <div class="tog"><span>Avoid seasonal / winter-only roads</span><input type="checkbox" id="sSeasonal"></div>
       </details>
@@ -321,11 +324,11 @@ const SERVERS = [
 ];
 const PROFILES = [['moto','Dual-sport / ADV motorcycle'],['atv','ATV / UTV / side-by-side'],['4x4','4x4 truck / Jeep'],['bike','Gravel / mountain bike'],['hike','Hiking']];
 const CLS_LABEL = ['', 'interstate/freeway', 'expressway', 'paved highway', 'paved road', 'road (surface unknown)', 'gravel/dirt road', '4x4 track', 'motor trail', 'unmarked trail'];
-const F = {ONEWAY:1,ONEWAY_REV:2,PRIVATE:4,MOTOR_NO:8,MOTO_OK:16,ATV_OK:32,MV_OK:64,ROUGH:128,FOURWD:256,SEASONAL:512,IMPASS:1024,BIKE_NO:2048,FOOT_NO:4096,PAVED_PATH:8192,MOTO_NO:16384};
+const F = {ONEWAY:1,ONEWAY_REV:2,PRIVATE:4,MOTOR_NO:8,MOTO_OK:16,ATV_OK:32,MV_OK:64,ROUGH:128,FOURWD:256,SEASONAL:512,IMPASS:1024,BIKE_NO:2048,FOOT_NO:4096,PAVED_PATH:8192,MOTO_NO:16384,UNVERIFIED:32768};
 const PAVED_S = new Set(['paved','asphalt','concrete','concrete:plates','concrete:lanes','chipseal','paving_stones','sett','cobblestone','unhewn_cobblestone','metal','wood','brick','bricks','tartan','rubber']);
 const UNPAVED_S = new Set(['unpaved','gravel','fine_gravel','dirt','earth','ground','grass','sand','mud','compacted','pebblestone','rock','rocks','woodchips','soil','clay','stone','salt','shells','snow','ice','grass_paver','dirt/sand','gravel/dirt']);
 const SURFS = ['', 'asphalt','concrete','paved','chipseal','gravel','fine_gravel','compacted','dirt','earth','ground','grass','sand','mud','rock','unpaved','pebblestone','other'];
-const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{},maxMph:55,dirtMph:30,trackMph:14,trailMph:8,hudSpd:true,hudLim:true,avoidReports:true,autoUpdate:true};
+const DEF = {profile:'moto',avoidMode:'absolute',pavedPenalty:40,unknownMode:'allow',style:0.5,allowInterstate:true,respectAccess:true,allowUnmarked:false,avoidSeasonal:false,voice:true,autoReroute:true,units:'imperial',corridorKm:50,maxTiles:180,server:0,custom:'',layers:{},maxMph:55,dirtMph:30,trackMph:14,trailMph:8,hudSpd:true,hudLim:true,avoidReports:true,autoUpdate:true,maxDetour:1.6,minDirt:0.5,oldRoads:'avoid'};
 const LDEF = {base:'none', paved:true, unknown:true, dirt:true, trails:true, rivers:true, fuel:true, e0:true, camp:true, prim:true, water:true, peaks:true, towns:true, tinfo:true, labels:true, coverage:true};
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('da_settings') || '{}'));
 const saveS = () => localStorage.setItem('da_settings', JSON.stringify(S));
@@ -430,7 +433,12 @@ function classify(t) {
   else if (h === 'track') { if (sc === 1) cls = 4; else if (g >= 3) cls = 7; else if (g === 1 || g === 2) cls = 6; else if (/^(gravel|fine_gravel|compacted|pebblestone)$/.test(surf)) cls = 6; else cls = 7; }
   else if (h === 'path' || h === 'bridleway') cls = 9;
   else return null;
+  const yesTag = k => t[k] && t[k] !== 'no';
+  if (yesTag('abandoned') || yesTag('disused') || yesTag('razed') || yesTag('overgrown') || /^(horrible|no)$/.test(t.trail_visibility || '')) return null;
   let f = 0;
+  /* never surveyed: an unreviewed US census import, or a bare unnamed track with nothing to show anyone has seen it */
+  const bare = !surf && !g && !t.smoothness;
+  if (bare && (t['tiger:reviewed'] === 'no' || (h === 'track' && !t.name && !t.ref && !t.motor_vehicle && !t.motorcycle && !t.atv))) f |= F.UNVERIFIED;
   const ow = t.oneway;
   if (ow === 'yes' || ow === 'true' || ow === '1') f |= F.ONEWAY; else if (ow === '-1' || ow === 'reverse') f |= F.ONEWAY_REV; else if (/^motorway/.test(h) && ow !== 'no') f |= F.ONEWAY;
   const no = v => v === 'no' || v === 'private';
@@ -1261,6 +1269,7 @@ function wayMult(cls, f, P) {
   if (prof === 'hike' && S.respectAccess && (f & F.FOOT_NO)) return Infinity;
   if (prof === 'bike' && S.respectAccess && (f & F.BIKE_NO)) return Infinity;
   if (S.avoidSeasonal && (f & F.SEASONAL)) return Infinity;
+  if (S.oldRoads === 'never' && (f & F.UNVERIFIED)) return Infinity;
   if (cls === 8 || cls === 9) {
     if (prof === 'moto' && !(f & F.MOTO_OK) && !S.allowUnmarked) return Infinity;
     if (prof === 'atv' && !(f & F.ATV_OK) && !S.allowUnmarked) return Infinity;
@@ -1268,12 +1277,13 @@ function wayMult(cls, f, P) {
   }
   if (cls === 1) return (P.allowInterstate && motor) ? 500 : Infinity;
   const s = S.style; let m;
-  if (isPaved(cls, f)) { if (P.forbidPaved) return Infinity; m = S.pavedPenalty * (cls === 2 ? 1.6 : cls === 3 ? 1.2 : 1); }
+  if (isPaved(cls, f)) { if (P.forbidPaved) return Infinity; m = (P.penalty || S.pavedPenalty) * (cls === 2 ? 1.6 : cls === 3 ? 1.2 : 1); }
   else if (cls === 5) { if (S.unknownMode === 'avoid') { if (P.forbidPaved) return Infinity; m = S.pavedPenalty * 0.8; } else m = S.unknownMode === 'dirt' ? 1.15 : 2.2; }
   else if (cls === 6) m = 1 + 0.5 * s;
   else if (cls === 7) m = 1.25 - 0.45 * s;
   else m = 1.7 - 1.0 * s;
   if (f & F.ROUGH) m *= (1.5 - 1.0 * s);
+  if (S.oldRoads === 'avoid' && (f & F.UNVERIFIED)) m *= 5;
   if (prof === '4x4' && cls >= 8) m *= 1.3;
   return Math.max(0.6, m);
 }
@@ -1342,7 +1352,7 @@ class Heap {
   pop() { const k = this.k, v = this.v; const top = v[0]; const lk = k.pop(), lv = v.pop(); const n = k.length; if (n) { let i = 0; while (true) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && k[c + 1] < k[c]) c++; if (k[c] >= lk) break; k[i] = k[c]; v[i] = v[c]; i = c; } k[i] = lk; v[i] = lv; } return top; }
   get size() { return this.k.length; }
 }
-async function astar(G, mult, sA, sB, cancelled, onProg) {
+async function astar(G, mult, sA, sB, cancelled, onProg, opt = {}) {
   const nJ = G.nJ, VS = nJ, VE = nJ + 1, N = nJ + 2;
   const vs = virtualArcs(G, sA, VS, 'src'), ve = virtualArcs(G, sB, VE, 'dst');
   const extra = [...vs.arcs, ...ve.arcs];
@@ -1363,7 +1373,10 @@ async function astar(G, mult, sA, sB, cancelled, onProg) {
   const hOf = u => { const la = u < nJ ? G.jLat[u] : (u === VS ? sA.lat : sB.lat), lo = u < nJ ? G.jLon[u] : (u === VS ? sA.lon : sB.lon); return Math.hypot((lo - tLon) * kx, (la - tLat) * ky) * HF; };
   const heap = new Heap(); g[VS] = 0; heap.push(hOf(VS), VS);
   let pops = 0;
-  const relax = (u, v, c, code) => { const ng = g[u] + c; if (ng < g[v]) { g[v] = ng; prevN[v] = u; prevA[v] = code; heap.push(ng + hOf(v), v); } };
+  /* leaving pavement for dirt costs extra, so short dirt hops that soon rejoin pavement are not worth taking */
+  const pavedWay = gw => isPaved(G.wCls[gw], G.wFlags[gw]);
+  const paved = new Uint8Array(N);
+  const relax = (u, v, c, code) => { const gw = code < 0 ? extra[-1 - code].gw : G.eWay[code >> 1], pv = pavedWay(gw) ? 1 : 0; if (opt.switchCost && paved[u] && !pv) c += opt.switchCost; const ng = g[u] + c; if (ng < g[v]) { g[v] = ng; paved[v] = pv; prevN[v] = u; prevA[v] = code; heap.push(ng + hOf(v), v); } };
   while (heap.size) {
     const u = heap.pop(); if (closed[u]) continue; closed[u] = 1;
     if (u === VE) break;
@@ -1378,7 +1391,10 @@ async function astar(G, mult, sA, sB, cancelled, onProg) {
       }
     }
     const ex = extraOut.get(u);
-    if (ex) for (const ai of ex) { const a = extra[ai]; const m = mult[a.gw]; if (!isFinite(m) || closed[a.to]) continue; relax(u, a.to, a.len * m, -1 - ai); }
+    if (ex) for (const ai of ex) { const a = extra[ai]; const m = mult[a.gw]; if (!isFinite(m) || closed[a.to]) continue;
+      let turn = 0;
+      if (u === VS && opt.heading != null) { const q = a.geom.find(x => hav(a.geom[0][0], a.geom[0][1], x[0], x[1]) > 8) || a.geom[a.geom.length - 1]; const d = Math.abs(((bearing(a.geom[0][0], a.geom[0][1], q[0], q[1]) - opt.heading + 540) % 360) - 180); if (d > 110) turn = 600; }
+      relax(u, a.to, a.len * m + turn, -1 - ai); }
     if (++pops % 40000 === 0) { onProg(`Searching trails… ${(pops / 1000) | 0}k junctions`); await yieldUI(); if (cancelled()) return null; }
   }
   if (!isFinite(g[VE])) return {found: false};
@@ -1431,7 +1447,7 @@ function corridorTiles(points, km) {
 /* ---------------- route orchestration ---------------- */
 let route = null, lastGraph = null, routing = false;
 async function computeRoute(opts = {}) {
-  if (routing) return;
+  if (routing) return false;
   const A = resolvePt(pts.from), B = resolvePt(pts.to);
   if (!pts.from || !pts.to) { toast('Choose a start and a destination'); return; }
   if (!A || !B) { startGPS(); toast('Waiting for GPS fix for "My location"…'); return; }
@@ -1446,8 +1462,8 @@ async function computeRoute(opts = {}) {
     if (v !== 'go') return;
   }
   if (!have.length) return;
-  if (have.length > S.maxTiles) { await modal(`<h2>Route too large</h2><p>This corridor covers ${have.length} downloaded tiles, which is more than the memory limit (${S.maxTiles}). Narrow the corridor width, add via points closer together, or raise the limit in Settings (phones may run out of memory).</p>`); return; }
-  routing = true; let again = false; let cancel = false; busy('Preparing…', () => { cancel = true; });
+  if (have.length > S.maxTiles) { if (opts.reroute) { toast('Cannot reroute: corridor is over the memory limit', 5000); return false; } await modal(`<h2>Route too large</h2><p>This corridor covers ${have.length} downloaded tiles, which is more than the memory limit (${S.maxTiles}). Narrow the corridor width, add via points closer together, or raise the limit in Settings (phones may run out of memory).</p>`); return; }
+  routing = true; let again = false; let cancel = false; if (!opts.reroute) busy('Preparing…', () => { cancel = true; });
   try {
     let G = lastGraph;
     if (!G || !have.every(k => G.tiles.has(k))) { lastGraph = null; G = await buildGraph(have, t => $('#busyTxt').textContent = t, () => cancel); if (!G) return; lastGraph = G; }
@@ -1456,44 +1472,71 @@ async function computeRoute(opts = {}) {
     if (S.avoidMode === 'absolute') passes.push({name: 'strict', forbidPaved: true, allowInterstate: false});
     passes.push({name: 'relaxed', forbidPaved: false, allowInterstate: false});
     if (S.allowInterstate && ['moto', '4x4', 'atv'].includes(S.profile)) passes.push({name: 'interstate', forbidPaved: false, allowInterstate: true});
-    let result = null, usedPass = null;
     const anyMult = passMult(G, {forbidPaved: false, allowInterstate: true});
+    const heading = opts.reroute && gps && gps.hd != null && gps.spd > 2 ? gps.hd : null;
+    const tryPass = async P => {
+      const mult = passMult(G, P);
+      const snaps = [];
+      for (let k = 0; k < list.length; k++) {
+        const p = list[k];
+        const sAny = snap(G, p.lat, p.lon, anyMult, 25000);
+        const sn = snap(G, p.lat, p.lon, mult, 25000);
+        /* when rerouting, start on the road being ridden, not a dirt road off to the side */
+        if (!sn || !sAny || sn.d > sAny.d + (opts.reroute && k === 0 ? 45 : 400)) return null;
+        snaps.push(sn);
+      }
+      const switchCost = P.forbidPaved ? 0 : S.minDirt * 1609.344 * Math.max(0, (P.penalty || S.pavedPenalty) - 1);
+      const legs = [];
+      for (let i = 0; i < snaps.length - 1; i++) {
+        const r = await astar(G, mult, snaps[i], snaps[i + 1], () => cancel, t => $('#busyTxt').textContent = (P.forbidPaved ? '[dirt only] ' : '[least paved] ') + t + (snaps.length > 2 ? ` (leg ${i + 1}/${snaps.length - 1})` : ''), {switchCost, heading: i === 0 ? heading : null});
+        if (cancel || !r || !r.found) return null;
+        legs.push(r);
+      }
+      return {legs, snaps};
+    };
+    let result = null, usedPass = null, capped = false;
     for (const P of passes) {
       $('#busyTxt').textContent = P.name === 'strict' ? 'Searching for an all-dirt route…' : P.name === 'relaxed' ? 'No all-dirt route. Finding the least-paved option…' : 'Trying with interstates as a last resort…';
       await yieldUI();
-      const mult = passMult(G, P);
-      const snaps = [];
-      let ok = true;
-      for (const p of list) {
-        const sAny = snap(G, p.lat, p.lon, anyMult, 25000);
-        const sn = snap(G, p.lat, p.lon, mult, 25000);
-        if (!sn || !sAny || sn.d > sAny.d + 400) { ok = false; break; }
-        snaps.push(sn);
+      result = await tryPass(P);
+      if (cancel) return false;
+      if (result) { usedPass = P; break; }
+    }
+    /* detour limit: compare with a practical route that barely cares about pavement, and relax until within the limit */
+    if (result && S.maxDetour > 0) {
+      const lenOf = r => buildRouteObj(G, r, list, usedPass).total;
+      $('#busyTxt').textContent = 'Checking the detour length…';
+      const base = await tryPass({name: 'relaxed', forbidPaved: false, allowInterstate: false, penalty: 1.5});
+      if (cancel) return false;
+      if (base) {
+        const limit = lenOf(base) * S.maxDetour + 800;
+        if (lenOf(result) > limit) {
+          let pick = base;
+          for (const penalty of [10, 4, 2.5]) {
+            if (penalty >= S.pavedPenalty) continue;
+            const r = await tryPass({name: 'relaxed', forbidPaved: false, allowInterstate: false, penalty});
+            if (cancel) return false;
+            if (r && lenOf(r) <= limit) { pick = r; break; }
+          }
+          result = pick; usedPass = {name: 'relaxed'}; capped = true;
+        }
       }
-      if (!ok) continue;
-      const legs = [];
-      for (let i = 0; i < snaps.length - 1; i++) {
-        const r = await astar(G, mult, snaps[i], snaps[i + 1], () => cancel, t => $('#busyTxt').textContent = (P.name === 'strict' ? '[dirt only] ' : '[least paved] ') + t + (snaps.length > 2 ? ` (leg ${i + 1}/${snaps.length - 1})` : ''));
-        if (cancel) return;
-        if (!r || !r.found) { ok = false; break; }
-        legs.push(r);
-      }
-      if (ok) { result = {legs, snaps}; usedPass = P; break; }
     }
     if (!result) {
       unbusy();
+      if (opts.reroute) return false;
       await modal(`<h2>No route found</h2><p>There's no connected route between these points in your downloaded data with the current profile (${esc(PROFILES.find(p => p[0] === S.profile)[1])}).</p><ul class="small muted"><li>Download more tiles around the route (Offline data → Download route corridor)</li><li>Widen the corridor in Settings</li><li>Allow unmarked trails, or turn off access restrictions if you have permission</li>${G.blocks ? '<li>Rider reports are blocking some roads. Check them on the map, or turn off avoidance in Settings → Road reports</li>' : ''}</ul>`);
       return;
     }
     route = buildRouteObj(G, result, list, usedPass);
     unbusy();
-    renderRoute(); fitRoute();
+    renderRoute(); if (!opts.reroute) fitRoute();
     if (opts.reroute) { if (route.pavedLen > 1) toast(`Rerouted · ${fmtDist(route.pavedLen)} paved (no all-dirt option)`, 4000); }
     else if (usedPass.name !== 'strict' && route.pavedLen > 1) {
       const top = route.pavedRuns.slice().sort((a, b) => b.len - a.len).slice(0, 6);
       const inter = usedPass.name === 'interstate' && route.interLen > 0;
-      const why = S.avoidMode === 'absolute' ? `There is <b>no route using only dirt roads and trails</b> between these points in your downloaded data.` : `Strong mode let short paved links into the route to avoid long dirt detours.`;
-      const vP = modal(`<h2>⚠ Paved roads ${S.avoidMode === 'absolute' ? 'are the only option' : 'used'}</h2><p>${why}</p><p>The best route uses <b>${fmtDist(route.pavedLen)}</b> of paved road (${Math.round(100 * route.pavedLen / route.total)}% of ${fmtDist(route.total)})${inter ? `, including <b>${fmtDist(route.interLen)} of interstate/freeway</b>` : ''}.</p>
+      const why = capped ? `The all-dirt or lowest-pavement way is over your <b>detour limit</b>, so this route uses some pavement. You can change the limit in Settings.` : S.avoidMode === 'absolute' ? `There is <b>no route using only dirt roads and trails</b> between these points in your downloaded data.` : `Strong mode let short paved links into the route to avoid long dirt detours.`;
+      const vP = modal(`<h2>⚠ Paved roads ${S.avoidMode === 'absolute' && !capped ? 'are the only option' : 'used'}</h2><p>${why}</p><p>The best route uses <b>${fmtDist(route.pavedLen)}</b> of paved road (${Math.round(100 * route.pavedLen / route.total)}% of ${fmtDist(route.total)})${inter ? `, including <b>${fmtDist(route.interLen)} of interstate/freeway</b>` : ''}.</p>
         ${top.length ? '<p class="small muted">Longest paved sections:</p><ul class="small">' + top.map(r => `<li>${esc(r.name || 'Unnamed ' + CLS_LABEL[r.cls])} — ${fmtDist(r.len)}</li>`).join('') + '</ul>' : ''}
         ${missing.length ? `<p class="small warn">${missing.length} corridor tiles aren't downloaded. A dirt connection might exist there.</p>` : ''}
         <div class="penbox"><label class="small"><b>Paved tolerance</b> <button class="qm" id="penQ" type="button">?</button><br>A paved mile counts as <b id="penV">${S.pavedPenalty}</b>× a dirt mile</label>
@@ -1508,9 +1551,10 @@ async function computeRoute(opts = {}) {
       if (v === 'dl') getMissing(missing);
       if (v === 'x') { route = null; $('#routeOut').innerHTML = ''; requestRender(); }
     } else if (usedPass.name === 'strict') toast('All-dirt route found ✔');
-  } catch (e) { console.error(e); unbusy(); await modal(`<h2>Routing error</h2><p class="small">${esc(e.message || e)}</p><p class="small muted">On phones this usually means memory ran out. Try a narrower corridor.</p>`); }
+  } catch (e) { console.error(e); unbusy(); if (opts.reroute) { toast('Reroute failed: ' + (e.message || e), 5000); return false; } await modal(`<h2>Routing error</h2><p class="small">${esc(e.message || e)}</p><p class="small muted">On phones this usually means memory ran out. Try a narrower corridor.</p>`); }
   finally { routing = false; unbusy(); }
-  if (again) computeRoute(opts);
+  if (again) return computeRoute(opts);
+  return !!route;
 }
 function buildRouteObj(G, result, list, pass) {
   const geom = [], segInfo = [];
@@ -1520,13 +1564,13 @@ function buildRouteObj(G, result, list, pass) {
     for (const gw of leg.segGw) segInfo.push(gw);
   }
   const cum = new Float64Array(geom.length); const runs = []; const infoCache = new Map();
-  let paved = 0, unknown = 0, dirt = 0, inter = 0, time = 0, seasonal = false, rough = 0;
+  let paved = 0, unknown = 0, dirt = 0, inter = 0, time = 0, seasonal = false, rough = 0, unver = 0;
   for (let i = 1; i < geom.length; i++) {
     const L = hav(geom[i-1][0], geom[i-1][1], geom[i][0], geom[i][1]); cum[i] = cum[i-1] + L;
     const gw = segInfo[i - 1]; let inf = infoCache.get(gw); if (!inf) { inf = wayInfo(G, gw); infoCache.set(gw, inf); }
     const cat = surfCat(inf.cls, inf.f);
     if (cat === 'paved') paved += L; else if (cat === 'unknown') unknown += L; else dirt += L;
-    if (inf.cls === 1) inter += L; if (inf.f & F.SEASONAL) seasonal = true; if (inf.f & F.ROUGH) rough += L;
+    if (inf.cls === 1) inter += L; if (inf.f & F.SEASONAL) seasonal = true; if (inf.f & F.ROUGH) rough += L; if (inf.f & F.UNVERIFIED) unver += L;
     time += L / speedMps(inf.cls, inf.f);
     const last = runs[runs.length - 1];
     if (last && last.id === inf.id) { last.end = i; last.len += L; }
@@ -1534,7 +1578,7 @@ function buildRouteObj(G, result, list, pass) {
   }
   const pavedRuns = []; for (const r of runs) { if (r.cat !== 'paved') continue; const l = pavedRuns[pavedRuns.length - 1]; if (l && l.end === r.start && l.name === r.name) { l.end = r.end; l.len += r.len; } else pavedRuns.push({...r}); }
   const steps = makeSteps(geom, cum, runs, list);
-  return {geom, cum, runs, total: cum[geom.length - 1], pavedLen: paved, unknownLen: unknown, dirtLen: dirt, interLen: inter, roughLen: rough, time, seasonal, steps, pass: pass.name, pavedRuns, points: list.map(p => ({...p})), profile: S.profile};
+  return {geom, cum, runs, total: cum[geom.length - 1], pavedLen: paved, unknownLen: unknown, dirtLen: dirt, interLen: inter, roughLen: rough, unverLen: unver, time, seasonal, steps, pass: pass.name, pavedRuns, points: list.map(p => ({...p})), profile: S.profile};
 }
 function stepLabel(r) { return r.name || ('unnamed ' + CLS_LABEL[r.cls]); }
 function makeSteps(geom, cum, runs, list) {
@@ -1577,6 +1621,7 @@ function renderRoute() {
   if (r.pass === 'strict') warn.push(`<div style="color:#9fd19f;font-size:13px;margin-top:6px">✔ All dirt: no paved roads${r.unknownLen > 0 ? ' (except roads with no surface info)' : ''}, no interstates.</div>`);
   if (r.pavedLen > 1) warn.push(`<div class="warn">⚠ ${fmtDist(r.pavedLen)} paved${r.interLen ? `, incl. ${fmtDist(r.interLen)} interstate` : ''}.</div>`);
   if (r.unknownLen > 50) warn.push(`<div class="warn">${fmtDist(r.unknownLen)} on roads with no surface info in the data (could be paved).</div>`);
+  if (r.unverLen > 50) warn.push(`<div class="warn">${fmtDist(r.unverLen)} on unverified old roads that may no longer exist.</div>`);
   if (r.seasonal) warn.push(`<div class="warn">Includes seasonal / winter-only roads.</div>`);
   $('#routeOut').innerHTML = `<div class="card">
     <div class="stats"><div><b>${fmtDist(r.total)}</b><span>Distance</span></div><div><b>${fmtTime(r.time)}</b><span>Est. time</span></div><div><b>${dirtPct}%</b><span>Dirt</span></div></div>
@@ -1594,7 +1639,7 @@ function renderRoute() {
 }
 function fitRoute() { if (!route) return; let s = 90, n = -90, w = 180, e = -180; for (const [la, lo] of route.geom) { s = Math.min(s, la); n = Math.max(n, la); w = Math.min(w, lo); e = Math.max(e, lo); } setFollow(false); fitBounds(s, w, n, e); }
 function drawRoute() {
-  if (!route) return; const g = route.geom, sc = scale();
+  if (!route || (nav.on && rerouting)) return; const g = route.geom, sc = scale();
   const xs = g.map(p => (lon2x(p[1]) - view.cx) * sc + W/2), ys = g.map(p => (lat2y(p[0]) - view.cy) * sc + H/2);
   const wd = Math.max(4, Math.min(9, view.z - 6));
   ctx.setLineDash([]); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -1633,10 +1678,11 @@ function onNavFix() {
   const g = route.geom; const kx = 111320 * Math.cos(gps.lat * D2R), ky = 110540;
   const near = (i0, i1) => { let best = {d: Infinity, i: 0, t: 0}; for (let i = Math.max(0, i0); i < Math.min(g.length - 1, i1); i++) { const ax = (g[i][1] - gps.lon) * kx, ay = (g[i][0] - gps.lat) * ky, bx = (g[i+1][1] - gps.lon) * kx, by = (g[i+1][0] - gps.lat) * ky; const dx = bx - ax, dy = by - ay, L = dx*dx + dy*dy; let t = L ? -(ax*dx + ay*dy) / L : 0; t = Math.max(0, Math.min(1, t)); const d = Math.hypot(ax + t*dx, ay + t*dy); if (d < best.d) best = {d, i, t}; } return best; };
   let b = near(nav.seg - 30, nav.seg + 400); if (b.d > 60) { const b2 = near(0, g.length); if (b2.d < b.d) b = b2; }
+  if (rerouting) return;
   nav.seg = b.i; const along = route.cum[b.i] + b.t * (route.cum[b.i + 1] - route.cum[b.i]); nav.pos = along;
   const off = b.d > 75; nav.offCount = off ? nav.offCount + 1 : 0;
   $('#nav').classList.toggle('off', nav.offCount >= 3); $('#navReroute').style.display = nav.offCount >= 3 && !route.track ? '' : 'none';
-  if (nav.offCount >= 3 && S.autoReroute && !route.track && !rerouting && $('#modalBg').style.display !== 'flex' && Date.now() - (nav.lastReroute || 0) > 45000) { if (nav.offCount === 3) say('Off route'); reroute(true); }
+  if (nav.offCount >= 3 && S.autoReroute && !route.track && !rerouting && $('#modalBg').style.display !== 'flex' && Date.now() - (nav.lastReroute || 0) > 12000) { if (nav.offCount === 3) say('Off route'); reroute(true); }
   const remain = route.total - along;
   let si = route.steps.findIndex(s => s.at > along + 8); if (si < 0) si = route.steps.length - 1;
   const st = route.steps[si]; const dTo = Math.max(0, st.at - along);
@@ -1655,13 +1701,20 @@ function onNavFix() {
 }
 let rerouting = false;
 async function reroute(auto) {
-  if (rerouting || !gps || !route || route.track) return; rerouting = true; nav.lastReroute = Date.now();
+  if (rerouting || routing || !gps || !route || route.track) return; rerouting = true; nav.lastReroute = Date.now();
+  const oldVias = pts.vias.slice(), oldFrom = pts.from;
+  if (nav.on) { $('#navArrow').textContent = '↻'; $('#navDist').textContent = 'Rerouting…'; $('#navInstr').textContent = 'Keep riding'; $('#navReroute').style.display = 'none'; setFollow(true); requestRender(); }
+  let ok = false;
   try {
     const along = nav.pos || 0; const remaining = pts.vias.filter(v => { let bd = Infinity, bi = 0; route.geom.forEach((p, j) => { const d = hav(p[0], p[1], v.lat, v.lon); if (d < bd) { bd = d; bi = j; } }); return route.cum[bi] > along; });
     pts.vias = remaining; pts.from = {gps: true}; renderSlots();
-    await computeRoute({silent: true, reroute: true});
-    if (route) { nav.seg = 0; nav.offCount = 0; nav.spoken = {}; $('#nav').classList.remove('off'); $('#navReroute').style.display = 'none'; if (!nav.on) startNav(); }
-  } finally { rerouting = false; }
+    ok = await computeRoute({silent: true, reroute: true});
+  } finally {
+    rerouting = false;
+    if (ok) { nav.seg = 0; nav.pos = null; nav.offCount = 0; nav.spoken = {}; $('#nav').classList.remove('off'); }
+    else { pts.vias = oldVias; pts.from = oldFrom; renderSlots(); toast('No new route from here. Keeping the current one.', 5000); }
+    if (!nav.on) startNav(); else { setFollow(true); setView(gps.lat, gps.lon, Math.max(view.z, 15)); onNavFix(); }
+  }
 }
 
 /* ---------------- sheet / tabs ---------------- */
@@ -1849,13 +1902,13 @@ function bindSettings() {
   const fillSel = (sel, opts, val) => { sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join(''); sel.value = val; };
   fillSel($('#sProfile'), PROFILES, S.profile); fillSel($('#qProfile'), PROFILES, S.profile);
   fillSel($('#sServer'), SERVERS.map((s, i) => [i, s[0]]), S.server);
-  $('#sAvoid').value = S.avoidMode; $('#sUnknown').value = S.unknownMode; $('#sUnits').value = S.units;
+  $('#sDetour').value = S.maxDetour; $('#sMinDirt').value = S.minDirt; $('#sOld').value = S.oldRoads; $('#sAvoid').value = S.avoidMode; $('#sUnknown').value = S.unknownMode; $('#sUnits').value = S.units;
   $('#sPen').value = S.pavedPenalty; $('#sStyle').value = S.style; $('#sCorr').value = S.corridorKm; $('#sMaxT').value = S.maxTiles; $('#sCustom').value = S.custom;
   $('#sInter').checked = S.allowInterstate; $('#sAccess').checked = S.respectAccess; $('#sUnmarked').checked = S.allowUnmarked; $('#sSeasonal').checked = S.avoidSeasonal; $('#sVoice').checked = S.voice; $('#sReroute').checked = S.autoReroute; $('#sReports').checked = S.avoidReports;
   const labels = () => { $('#vPen').textContent = S.pavedPenalty; $('#vStyle').textContent = S.style < 0.3 ? 'smooth gravel' : S.style > 0.7 ? 'rough & technical' : 'balanced'; $('#vCorr').textContent = S.units === 'imperial' ? Math.round(S.corridorKm * 0.621) + ' mi' : S.corridorKm + ' km'; };
   labels();
   const on = (id, key, conv) => { $(id).addEventListener('input', e => { const el = e.target; S[key] = el.type === 'checkbox' ? el.checked : conv ? conv(el.value) : el.value; if (key === 'profile') { $('#sProfile').value = S.profile; $('#qProfile').value = S.profile; } saveS(); labels(); if (key === 'units') { PLACES.forEach(p => delete p._ti); renderRoute(); hooks.units.forEach(f => f()); requestRender(); } }); };
-  on('#sProfile', 'profile'); on('#qProfile', 'profile'); on('#sAvoid', 'avoidMode'); on('#sUnknown', 'unknownMode'); on('#sUnits', 'units');
+  on('#sProfile', 'profile'); on('#qProfile', 'profile'); on('#sAvoid', 'avoidMode'); on('#sDetour', 'maxDetour', Number); on('#sMinDirt', 'minDirt', Number); on('#sOld', 'oldRoads'); on('#sUnknown', 'unknownMode'); on('#sUnits', 'units');
   on('#sPen', 'pavedPenalty', Number); on('#sStyle', 'style', Number); on('#sCorr', 'corridorKm', Number); on('#sMaxT', 'maxTiles', Number); on('#sServer', 'server', Number); on('#sCustom', 'custom');
   on('#sInter', 'allowInterstate'); on('#sAccess', 'respectAccess'); on('#sUnmarked', 'allowUnmarked'); on('#sSeasonal', 'avoidSeasonal'); on('#sVoice', 'voice'); on('#sReroute', 'autoReroute'); on('#sReports', 'avoidReports');
 }
